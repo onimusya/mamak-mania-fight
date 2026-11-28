@@ -1,4 +1,5 @@
 import Phaser from 'phaser';
+import { audioSystem } from '../systems/AudioSystem';
 import { FONT_FAMILY, PALETTE } from '../types/game';
 
 export interface WoodPanelOptions {
@@ -7,11 +8,13 @@ export interface WoodPanelOptions {
   highlightColor?: number;
   shadowColor?: number;
   outlineColor?: number;
+  innerTrimColor?: number;
   rivets?: boolean;
+  woodPlanks?: boolean;
   alpha?: number;
 }
 
-export type WoodButtonVariant = 'pandan' | 'wood' | 'gold';
+export type WoodButtonVariant = 'pandan' | 'wood' | 'gold' | 'chili';
 
 export interface WoodButtonConfig {
   x: number;
@@ -23,6 +26,7 @@ export interface WoodButtonConfig {
   variant?: WoodButtonVariant;
   onClick: () => void;
   depth?: number;
+  silent?: boolean;
 }
 
 export interface WoodButtonHandle {
@@ -52,40 +56,74 @@ export function drawWoodRect(
   const fill = options.fillColor ?? PALETTE.parchment;
   const alpha = options.alpha ?? 1;
 
-  // Outer dark espresso outline (2px)
+  // Outer dark espresso border (2px)
   g.fillStyle(outline, alpha);
   g.fillRect(rx, ry, rw, rh);
 
-  // Carved teakwood frame
+  // 3px warm teakwood frame
   g.fillStyle(frame, alpha);
   g.fillRect(rx + 2, ry + 2, rw - 4, rh - 4);
 
-  // Top & left bevel highlight (1px)
+  // Top & left golden highlight (1px)
   g.fillStyle(highlight, alpha);
   g.fillRect(rx + 2, ry + 2, rw - 4, 1);
   g.fillRect(rx + 2, ry + 2, 1, rh - 4);
 
-  // Bottom & right bevel shadow (1px)
+  // Bottom & right mahogany bevel shadow (1px)
   g.fillStyle(shadow, alpha);
   g.fillRect(rx + 2, ry + rh - 3, rw - 4, 1);
   g.fillRect(rx + rw - 3, ry + 2, 1, rh - 4);
 
-  // Inner dark border (1px) + interior fill
-  if (rw > 10 && rh > 10) {
+  // Inner dark outline (1px) + recessed trim + interior fill
+  if (rw > 12 && rh > 12) {
     g.fillStyle(outline, alpha);
     g.fillRect(rx + 5, ry + 5, rw - 10, rh - 10);
 
-    g.fillStyle(fill, alpha);
-    g.fillRect(rx + 6, ry + 6, rw - 12, rh - 12);
+    const trimColor =
+      options.innerTrimColor ??
+      (fill === PALETTE.parchment ? PALETTE.parchmentShade : undefined);
+
+    if (trimColor !== undefined && rw > 16 && rh > 16) {
+      // Recessed 1px parchment inner trim
+      g.fillStyle(trimColor, alpha);
+      g.fillRect(rx + 6, ry + 6, rw - 12, rh - 12);
+
+      g.fillStyle(fill, alpha);
+      g.fillRect(rx + 7, ry + 7, rw - 14, rh - 14);
+    } else {
+      g.fillStyle(fill, alpha);
+      g.fillRect(rx + 6, ry + 6, rw - 12, rh - 12);
+    }
+
+    // Optional horizontal wood plank grain for carved wooden signboards
+    if (options.woodPlanks && rh >= 32) {
+      const innerX = rx + 6;
+      const innerW = rw - 12;
+      const plankStep = Math.max(12, Math.floor((rh - 12) / 3));
+      for (let py = ry + 6 + plankStep; py < ry + rh - 8; py += plankStep) {
+        g.fillStyle(outline, alpha * 0.45);
+        g.fillRect(innerX, py, innerW, 1);
+        g.fillStyle(highlight, alpha * 0.25);
+        g.fillRect(innerX, py + 1, innerW, 1);
+      }
+    }
   }
 
-  // Optional corner brass rivets
+  // Brass corner rivets
   if (options.rivets && rw >= 24 && rh >= 20) {
-    g.fillStyle(PALETTE.goldAccent, alpha);
-    g.fillRect(rx + 3, ry + 3, 2, 2);
-    g.fillRect(rx + rw - 5, ry + 3, 2, 2);
-    g.fillRect(rx + 3, ry + rh - 5, 2, 2);
-    g.fillRect(rx + rw - 5, ry + rh - 5, 2, 2);
+    const rivetPositions: Array<[number, number]> = [
+      [rx + 3, ry + 3],
+      [rx + rw - 5, ry + 3],
+      [rx + 3, ry + rh - 5],
+      [rx + rw - 5, ry + rh - 5],
+    ];
+    for (const [px, py] of rivetPositions) {
+      g.fillStyle(outline, alpha);
+      g.fillRect(px, py, 2, 2);
+      g.fillStyle(PALETTE.goldAccent, alpha);
+      g.fillRect(px, py, 2, 1);
+      g.fillRect(px, py, 1, 2);
+    }
   }
 }
 
@@ -100,6 +138,140 @@ export function createWoodPanel(
   const g = scene.add.graphics();
   drawWoodRect(g, x, y, width, height, options);
   return g;
+}
+
+/**
+ * Draws a crisp multi-point pixel-art starburst badge (used for the Golden Combo Badge & NEW BEST).
+ */
+export function drawStarburstBadge(
+  graphics: Phaser.GameObjects.Graphics,
+  x: number,
+  y: number,
+  radius: number,
+  fillColor: number = PALETTE.goldAccent,
+  outlineColor: number = PALETTE.woodOutline,
+): void {
+  const spikes = 10;
+  const innerR = radius * 0.68;
+  const cx = Math.round(x);
+  const cy = Math.round(y);
+
+  const buildPoints = (outer: number, inner: number): Phaser.Types.Math.Vector2Like[] => {
+    const pts: Phaser.Types.Math.Vector2Like[] = [];
+    for (let i = 0; i < spikes * 2; i++) {
+      const r = i % 2 === 0 ? outer : inner;
+      const angle = (Math.PI * i) / spikes - Math.PI / 2;
+      pts.push({
+        x: Math.round(cx + Math.cos(angle) * r),
+        y: Math.round(cy + Math.sin(angle) * r),
+      });
+    }
+    return pts;
+  };
+
+  // Dark espresso outer silhouette
+  graphics.fillStyle(outlineColor, 1);
+  graphics.fillPoints(buildPoints(radius + 1.5, innerR + 1.5), true);
+
+  // Main starburst fill
+  graphics.fillStyle(fillColor, 1);
+  graphics.fillPoints(buildPoints(radius, innerR), true);
+
+  // Inner warm highlight sheen
+  graphics.fillStyle(0xfff1a8, 0.55);
+  graphics.fillCircle(cx - Math.max(1, Math.floor(radius * 0.2)), cy - Math.max(1, Math.floor(radius * 0.2)), Math.max(2, Math.floor(radius * 0.35)));
+}
+
+/**
+ * Draws a tiny crisp 9x9 pixel-art clock icon for the HUD timer.
+ */
+export function drawPixelClockIcon(
+  g: Phaser.GameObjects.Graphics,
+  x: number,
+  y: number,
+): void {
+  const cx = Math.round(x);
+  const cy = Math.round(y);
+
+  // Outer espresso rim
+  g.fillStyle(PALETTE.woodOutline, 1);
+  g.fillRect(cx - 4, cy - 3, 9, 7);
+  g.fillRect(cx - 3, cy - 4, 7, 9);
+
+  // Cream clock face
+  g.fillStyle(PALETTE.parchment, 1);
+  g.fillRect(cx - 3, cy - 2, 7, 5);
+  g.fillRect(cx - 2, cy - 3, 5, 7);
+
+  // Golden top crown
+  g.fillStyle(PALETTE.goldAccent, 1);
+  g.fillRect(cx - 1, cy - 5, 3, 1);
+
+  // Clock hands (12 and 3)
+  g.fillStyle(PALETTE.woodOutline, 1);
+  g.fillRect(cx, cy - 2, 1, 3);
+  g.fillRect(cx, cy, 3, 1);
+}
+
+/**
+ * Draws hanging carved-wood/bronze chain links from topY down to bottomY.
+ */
+export function drawWoodChain(
+  g: Phaser.GameObjects.Graphics,
+  x: number,
+  topY: number,
+  bottomY: number,
+): void {
+  const cx = Math.round(x);
+  for (let y = Math.round(topY); y < bottomY; y += 6) {
+    // Chain link outline
+    g.fillStyle(PALETTE.woodOutline, 1);
+    g.fillRect(cx - 3, y, 6, 5);
+    // Link highlight/body
+    g.fillStyle(PALETTE.woodMid, 1);
+    g.fillRect(cx - 2, y + 1, 4, 3);
+    g.fillStyle(PALETTE.woodLight, 1);
+    g.fillRect(cx - 2, y + 1, 2, 1);
+    // Hollow center
+    g.fillStyle(PALETTE.woodOutline, 1);
+    g.fillRect(cx - 1, y + 2, 2, 1);
+  }
+}
+
+/**
+ * Draws pixel-art tropical leaf accents peeking from the upper corners of a signboard.
+ */
+export function drawPixelLeafCluster(
+  g: Phaser.GameObjects.Graphics,
+  x: number,
+  y: number,
+  flipX = false,
+): void {
+  const dir = flipX ? -1 : 1;
+  const ox = Math.round(x);
+  const oy = Math.round(y);
+
+  const leafPixels: Array<[number, number, number, number, number]> = [
+    // [dx, dy, w, h, color]
+    [-10, -4, 14, 5, PALETTE.woodOutline],
+    [-9, -3, 12, 3, PALETTE.pandanDark],
+    [-7, -3, 8, 2, PALETTE.pandanGreen],
+    [-5, -3, 4, 1, PALETTE.pandanLight],
+
+    [-14, 2, 12, 5, PALETTE.woodOutline],
+    [-13, 3, 10, 3, PALETTE.pandanDark],
+    [-11, 3, 7, 2, PALETTE.pandanGreen],
+
+    [-6, -9, 10, 5, PALETTE.woodOutline],
+    [-5, -8, 8, 3, PALETTE.pandanGreen],
+    [-4, -8, 5, 1, PALETTE.pandanLight],
+  ];
+
+  for (const [dx, dy, w, h, color] of leafPixels) {
+    const px = dir === 1 ? ox + dx : ox - dx - w;
+    g.fillStyle(color, 1);
+    g.fillRect(px, oy + dy, w, h);
+  }
 }
 
 const BUTTON_PALETTES: Record<
@@ -123,6 +295,12 @@ const BUTTON_PALETTES: Record<
     hover: PALETTE.goldAccent,
     pressed: 0xa8730b,
     text: PALETTE.hex.woodOutline,
+  },
+  chili: {
+    normal: PALETTE.chiliRed,
+    hover: 0xed5242,
+    pressed: 0xa6261a,
+    text: PALETTE.hex.parchment,
   },
 };
 
@@ -200,6 +378,7 @@ export function createWoodButton(
   container.on('pointerdown', (pointer: Phaser.Input.Pointer) => {
     if (!enabled) return;
     pointer.event?.stopPropagation?.();
+    audioSystem.unlock();
     pressed = true;
     redraw();
   });
@@ -211,6 +390,9 @@ export function createWoodButton(
     pressed = false;
     redraw();
     if (shouldFire) {
+      if (!config.silent) {
+        audioSystem.playButton();
+      }
       config.onClick();
     }
   });

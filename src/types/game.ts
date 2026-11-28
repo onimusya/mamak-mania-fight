@@ -34,6 +34,9 @@ export interface MamakDebugState {
   playerX: number;
   dashReady: boolean;
   activeItems: number;
+  paused?: boolean;
+  bossState?: string;
+  muted?: boolean;
 }
 
 declare global {

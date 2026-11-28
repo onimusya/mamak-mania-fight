@@ -1,4 +1,6 @@
 import Phaser from 'phaser';
+import { audioSystem } from '../systems/AudioSystem';
+import { BossSystem, type BossThrowPlan } from '../systems/BossSystem';
 import {
   getBombChance,
   getGravityY,
@@ -9,21 +11,39 @@ import {
 import { ScoreSystem } from '../systems/ScoreSystem';
 import { shouldUnlockPasarMalam, storageSystem } from '../systems/StorageSystem';
 import {
+  computeCurvedX,
+  createTehTarikMotionConfig,
+  getNextTehTarikDelayMs,
+  TEH_TARIK_DEF,
+  type TehTarikMotionConfig,
+} from '../systems/TehTarikSystem';
+import {
   FONT_FAMILY,
   type FoodDefinition,
   formatTimeMMSS,
   type GameMode,
   MAMAK_FOODS,
   MAMAK_HAZARD,
+  NATIVE_HEIGHT,
+  NATIVE_WIDTH,
   PALETTE,
   type RunSummary,
   setDebugState,
 } from '../types/game';
-import { createWoodButton, createWoodPanel, type WoodButtonHandle } from '../ui/WoodPanel';
+import {
+  createWoodButton,
+  createWoodPanel,
+  drawPixelClockIcon,
+  drawStarburstBadge,
+  type WoodButtonHandle,
+} from '../ui/WoodPanel';
 
 interface FallingItemData {
   def: FoodDefinition;
   spinSpeed: number;
+  curved?: TehTarikMotionConfig;
+  ageSec: number;
+  glow?: Phaser.GameObjects.Arc;
 }
 
 const CHEF_MIN_X = 110;
@@ -44,8 +64,10 @@ const GROUND_MISS_Y = 258;
 export class GameScene extends Phaser.Scene {
   private mode: GameMode = 'mamak';
   private scoreSystem!: ScoreSystem;
+  private bossSystem!: BossSystem;
 
   private chef!: Phaser.GameObjects.Sprite;
+  private chefBaseX = 240;
   private chefDir = 1;
   private chefThrowAnimUntil = 0;
 
@@ -56,9 +78,12 @@ export class GameScene extends Phaser.Scene {
   private invulnUntil = 0;
   private hurtAnimUntil = 0;
   private isEnding = false;
+  private isPaused = false;
+  private lastMultiplier = 1;
 
   private elapsedMs = 0;
   private nextThrowAtMs = 650;
+  private nextTehTarikAtMs = 10000;
 
   private itemsGroup!: Phaser.Physics.Arcade.Group;
 
@@ -68,6 +93,8 @@ export class GameScene extends Phaser.Scene {
   private keyD!: Phaser.Input.Keyboard.Key;
   private keySpace!: Phaser.Input.Keyboard.Key;
   private keyShift!: Phaser.Input.Keyboard.Key;
+  private keyP!: Phaser.Input.Keyboard.Key;
+  private keyEsc!: Phaser.Input.Keyboard.Key;
   private pointerDragActive = false;
   private pointerTargetX = 240;
 
@@ -75,10 +102,21 @@ export class GameScene extends Phaser.Scene {
   private heartSprites: Phaser.GameObjects.Image[] = [];
   private timerText!: Phaser.GameObjects.Text;
   private scoreText!: Phaser.GameObjects.Text;
-  private comboText!: Phaser.GameObjects.Text;
+  private comboBadgeContainer!: Phaser.GameObjects.Container;
+  private comboBadgeBg!: Phaser.GameObjects.Graphics;
+  private comboBadgeText!: Phaser.GameObjects.Text;
+  private soundButton!: WoodButtonHandle;
+  private pauseButton!: WoodButtonHandle;
   private dashBarBg!: Phaser.GameObjects.Graphics;
   private dashBarFill!: Phaser.GameObjects.Graphics;
   private dashButton!: WoodButtonHandle;
+
+  // Boss Warning Banner
+  private bossBannerContainer!: Phaser.GameObjects.Container;
+
+  // Pause Modal
+  private pauseModalContainer!: Phaser.GameObjects.Container;
+  private pauseSoundButton!: WoodButtonHandle;
 
   constructor() {
     super('GameScene');
@@ -90,8 +128,11 @@ export class GameScene extends Phaser.Scene {
 
   create(): void {
     this.scoreSystem = new ScoreSystem(3);
+    this.bossSystem = new BossSystem();
     this.elapsedMs = 0;
     this.nextThrowAtMs = 650;
+    this.nextTehTarikAtMs = getNextTehTarikDelayMs(true);
+    this.chefBaseX = 240;
     this.chefDir = 1;
     this.chefThrowAnimUntil = 0;
     this.facingDir = 1;
@@ -100,9 +141,25 @@ export class GameScene extends Phaser.Scene {
     this.invulnUntil = 0;
     this.hurtAnimUntil = 0;
     this.isEnding = false;
+    this.isPaused = false;
+    this.lastMultiplier = 1;
     this.pointerDragActive = false;
     this.pointerTargetX = 240;
     this.heartSprites = [];
+
+    // Ensure physics & tweens are active if coming from a paused restart
+    this.physics.world.resume();
+    this.tweens.resumeAll();
+
+    // Start upbeat 16-bit BGM
+    audioSystem.setBossTempo(false);
+    audioSystem.startBgm();
+
+    this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
+      audioSystem.setBossTempo(false);
+      audioSystem.setPaused(false);
+      audioSystem.stopBgm();
+    });
 
     // Background (480x270)
     this.add.image(0, 0, 'bg-mamak-day').setOrigin(0, 0).setDepth(0);
@@ -143,16 +200,23 @@ export class GameScene extends Phaser.Scene {
     );
 
     this.setupHud();
+    this.setupBossBanner();
+    this.setupPauseModal();
     this.setupInput();
     this.syncHud();
     this.publishDebugState();
   }
 
   update(_time: number, delta: number): void {
+    if (this.isPaused) {
+      return;
+    }
+
     const dt = Math.min(delta, 50);
 
     if (!this.isEnding) {
       this.elapsedMs += dt;
+      this.updateBossEvent(dt);
       this.updateChef(dt);
       this.updatePlayer(dt);
       this.updateSpawning();
@@ -165,21 +229,24 @@ export class GameScene extends Phaser.Scene {
   }
 
   private setupHud(): void {
-    // Top-left carved-wood plaque: 3 hearts + MM:SS timer
-    createWoodPanel(this, 6, 6, 134, 28, {
+    // Top-left carved-wood plaque: 3 hearts + pixel clock + MM:SS timer
+    createWoodPanel(this, 6, 6, 138, 28, {
       fillColor: PALETTE.parchment,
     }).setDepth(20);
 
     for (let i = 0; i < 3; i++) {
       const heart = this.add
-        .image(24 + i * 18, 20, 'heart')
-        .setDisplaySize(16, 16)
+        .image(22 + i * 16, 20, 'heart')
+        .setDisplaySize(14, 14)
         .setDepth(21);
       this.heartSprites.push(heart);
     }
 
+    const clockG = this.add.graphics().setDepth(21);
+    drawPixelClockIcon(clockG, 79, 20);
+
     this.timerText = this.add
-      .text(129, 20, '00:00', {
+      .text(135, 20, '00:00', {
         fontFamily: FONT_FAMILY,
         fontSize: '8px',
         color: PALETTE.hex.woodOutline,
@@ -187,13 +254,13 @@ export class GameScene extends Phaser.Scene {
       .setOrigin(1, 0.5)
       .setDepth(21);
 
-    // Top-right carved-wood plaque: Score + Combo badge
-    createWoodPanel(this, 324, 6, 150, 28, {
+    // Top-right carved-wood plaque: 5-digit padded Score + Golden Starburst Combo Badge
+    createWoodPanel(this, 290, 6, 126, 28, {
       fillColor: PALETTE.parchment,
     }).setDepth(20);
 
     this.scoreText = this.add
-      .text(335, 20, '0', {
+      .text(300, 20, '00000', {
         fontFamily: FONT_FAMILY,
         fontSize: '9px',
         color: PALETTE.hex.woodOutline,
@@ -201,20 +268,50 @@ export class GameScene extends Phaser.Scene {
       .setOrigin(0, 0.5)
       .setDepth(21);
 
-    this.comboText = this.add
-      .text(463, 20, 'x1', {
+    // Golden Starburst Combo Badge
+    this.comboBadgeContainer = this.add.container(394, 20).setDepth(22);
+    this.comboBadgeBg = this.add.graphics();
+    this.comboBadgeText = this.add
+      .text(0, 0, 'x1', {
         fontFamily: FONT_FAMILY,
-        fontSize: '9px',
-        color: PALETTE.hex.woodDark,
+        fontSize: '7px',
+        color: PALETTE.hex.woodOutline,
       })
-      .setOrigin(1, 0.5)
-      .setDepth(21);
+      .setOrigin(0.5);
+    this.comboBadgeContainer.add([this.comboBadgeBg, this.comboBadgeText]);
+    this.redrawComboBadge(1);
+
+    // Compact carved-wood Sound & Pause buttons beside the top-right plaque
+    this.soundButton = createWoodButton(this, {
+      x: 434,
+      y: 20,
+      width: 28,
+      height: 24,
+      label: audioSystem.isMuted() ? 'OFF' : 'SFX',
+      fontSize: 6,
+      variant: 'wood',
+      depth: 22,
+      silent: true,
+      onClick: () => this.handleToggleMute(),
+    });
+
+    this.pauseButton = createWoodButton(this, {
+      x: 463,
+      y: 20,
+      width: 24,
+      height: 24,
+      label: 'II',
+      fontSize: 7,
+      variant: 'wood',
+      depth: 22,
+      onClick: () => this.togglePause(),
+    });
 
     // Dash cooldown bar under the player
     this.dashBarBg = this.add.graphics().setDepth(18);
     this.dashBarFill = this.add.graphics().setDepth(19);
 
-    // Bottom-right carved-wood DASH button (shown on touch devices or after touch input)
+    // Bottom-right carved-wood DASH button (hidden on non-coarse desktop pointers)
     this.dashButton = createWoodButton(this, {
       x: 438,
       y: 246,
@@ -224,6 +321,7 @@ export class GameScene extends Phaser.Scene {
       fontSize: 8,
       variant: 'gold',
       depth: 30,
+      silent: true,
       onClick: () => this.tryDash(),
     });
     const isCoarsePointer =
@@ -231,6 +329,117 @@ export class GameScene extends Phaser.Scene {
       typeof window.matchMedia === 'function' &&
       window.matchMedia('(pointer: coarse)').matches;
     this.dashButton.container.setVisible(isCoarsePointer);
+  }
+
+  private setupBossBanner(): void {
+    this.bossBannerContainer = this.add.container(NATIVE_WIDTH / 2, 50).setDepth(32);
+    const panel = createWoodPanel(this, -114, -14, 228, 28, {
+      fillColor: PALETTE.chiliRed,
+      rivets: true,
+    });
+    const text = this.add
+      .text(0, 0, 'AMUK! ANGRY CHEF!', {
+        fontFamily: FONT_FAMILY,
+        fontSize: '9px',
+        color: PALETTE.hex.goldAccent,
+        stroke: PALETTE.hex.woodOutline,
+        strokeThickness: 3,
+      })
+      .setOrigin(0.5);
+
+    this.bossBannerContainer.add([panel, text]);
+    this.bossBannerContainer.setVisible(false);
+    this.bossBannerContainer.setAlpha(0);
+  }
+
+  private setupPauseModal(): void {
+    this.pauseModalContainer = this.add.container(0, 0).setDepth(45);
+
+    const scrim = this.add.graphics();
+    scrim.fillStyle(PALETTE.woodOutline, 0.58);
+    scrim.fillRect(0, 0, NATIVE_WIDTH, NATIVE_HEIGHT);
+
+    const modalPanel = createWoodPanel(this, 140, 38, 200, 194, {
+      fillColor: PALETTE.parchment,
+      rivets: true,
+    });
+
+    const headerRibbon = createWoodPanel(this, 162, 48, 156, 26, {
+      fillColor: PALETTE.woodDark,
+    });
+
+    const headerText = this.add
+      .text(NATIVE_WIDTH / 2, 61, 'PAUSED', {
+        fontFamily: FONT_FAMILY,
+        fontSize: '11px',
+        color: PALETTE.hex.goldAccent,
+        stroke: PALETTE.hex.woodOutline,
+        strokeThickness: 3,
+      })
+      .setOrigin(0.5);
+
+    const resumeBtn = createWoodButton(this, {
+      x: NATIVE_WIDTH / 2,
+      y: 100,
+      width: 144,
+      height: 26,
+      label: 'RESUME',
+      fontSize: 8,
+      variant: 'pandan',
+      onClick: () => this.setPaused(false),
+    });
+
+    const restartBtn = createWoodButton(this, {
+      x: NATIVE_WIDTH / 2,
+      y: 132,
+      width: 144,
+      height: 26,
+      label: 'RESTART',
+      fontSize: 8,
+      variant: 'gold',
+      onClick: () => {
+        this.setPaused(false);
+        this.scene.restart({ mode: this.mode });
+      },
+    });
+
+    this.pauseSoundButton = createWoodButton(this, {
+      x: NATIVE_WIDTH / 2,
+      y: 164,
+      width: 144,
+      height: 26,
+      label: audioSystem.isMuted() ? 'SOUND: OFF' : 'SOUND: ON',
+      fontSize: 8,
+      variant: 'wood',
+      silent: true,
+      onClick: () => this.handleToggleMute(),
+    });
+
+    const titleBtn = createWoodButton(this, {
+      x: NATIVE_WIDTH / 2,
+      y: 196,
+      width: 144,
+      height: 26,
+      label: 'TITLE',
+      fontSize: 8,
+      variant: 'wood',
+      onClick: () => {
+        this.setPaused(false);
+        this.scene.start('TitleScene');
+      },
+    });
+
+    this.pauseModalContainer.add([
+      scrim,
+      modalPanel,
+      headerRibbon,
+      headerText,
+      resumeBtn.container,
+      restartBtn.container,
+      this.pauseSoundButton.container,
+      titleBtn.container,
+    ]);
+    this.pauseModalContainer.setVisible(false);
   }
 
   private setupInput(): void {
@@ -241,18 +450,39 @@ export class GameScene extends Phaser.Scene {
       this.keyD = keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.D);
       this.keySpace = keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.SPACE);
       this.keyShift = keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.SHIFT);
+      this.keyP = keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.P);
+      this.keyEsc = keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.ESC);
 
-      this.keySpace.on('down', () => this.tryDash());
-      this.keyShift.on('down', () => this.tryDash());
+      this.keySpace.on('down', () => {
+        audioSystem.unlock();
+        if (!this.isPaused) {
+          this.tryDash();
+        }
+      });
+      this.keyShift.on('down', () => {
+        audioSystem.unlock();
+        if (!this.isPaused) {
+          this.tryDash();
+        }
+      });
+      this.keyP.on('down', () => {
+        audioSystem.unlock();
+        this.togglePause();
+      });
+      this.keyEsc.on('down', () => {
+        audioSystem.unlock();
+        this.togglePause();
+      });
     }
 
     this.input.on(
       'pointerdown',
       (pointer: Phaser.Input.Pointer, currentlyOver: Phaser.GameObjects.GameObject[]) => {
+        audioSystem.unlock();
         if (pointer.wasTouch) {
           this.dashButton.container.setVisible(true);
         }
-        if (currentlyOver.length > 0) {
+        if (this.isPaused || currentlyOver.length > 0) {
           return;
         }
         this.pointerDragActive = true;
@@ -261,7 +491,7 @@ export class GameScene extends Phaser.Scene {
     );
 
     this.input.on('pointermove', (pointer: Phaser.Input.Pointer) => {
-      if (!pointer.isDown || !this.pointerDragActive) {
+      if (this.isPaused || !pointer.isDown || !this.pointerDragActive) {
         return;
       }
       this.pointerTargetX = Phaser.Math.Clamp(pointer.x, PLAYER_MIN_X, PLAYER_MAX_X);
@@ -272,22 +502,156 @@ export class GameScene extends Phaser.Scene {
     });
   }
 
+  private togglePause(): void {
+    if (this.isEnding) {
+      return;
+    }
+    this.setPaused(!this.isPaused);
+  }
+
+  private setPaused(paused: boolean): void {
+    if (this.isPaused === paused) {
+      return;
+    }
+    this.isPaused = paused;
+    this.pointerDragActive = false;
+    this.pauseModalContainer.setVisible(paused);
+    this.pauseButton.setLabel(paused ? '>' : 'II');
+
+    if (paused) {
+      this.physics.world.pause();
+      this.tweens.pauseAll();
+      audioSystem.setPaused(true);
+    } else {
+      this.physics.world.resume();
+      this.tweens.resumeAll();
+      audioSystem.setPaused(false);
+    }
+
+    this.publishDebugState();
+  }
+
+  private handleToggleMute(): void {
+    const muted = audioSystem.toggleMute();
+    this.soundButton.setLabel(muted ? 'OFF' : 'SFX');
+    this.pauseSoundButton.setLabel(muted ? 'SOUND: OFF' : 'SOUND: ON');
+    this.publishDebugState();
+  }
+
+  private updateBossEvent(dt: number): void {
+    const elapsedSec = this.elapsedMs / 1000;
+    const tick = this.bossSystem.update(dt, elapsedSec);
+
+    if (tick.stateChanged) {
+      if (tick.state === 'telegraph') {
+        this.onBossTelegraphStart();
+      } else if (tick.previousState === 'barrage' && (tick.state === 'cooldown' || tick.state === 'idle')) {
+        this.onBossBarrageEnd();
+      }
+    }
+
+    // Spawn planned rapid barrage throws
+    for (const plan of tick.throwsToSpawn) {
+      this.spawnBossThrow(plan, elapsedSec);
+    }
+
+    // Furious steam puffs while Boss is enraged
+    if (this.bossSystem.isActive && Math.random() < 0.24) {
+      this.spawnChefSteamPuff();
+    }
+  }
+
+  private onBossTelegraphStart(): void {
+    audioSystem.playBossWarning();
+    audioSystem.setBossTempo(true);
+    this.cameras.main.shake(220, 0.005);
+
+    this.chef.play('chef-angry');
+    this.chef.setTint(0xffb4a2);
+
+    this.tweens.killTweensOf(this.bossBannerContainer);
+    this.bossBannerContainer.setVisible(true);
+    this.bossBannerContainer.setAlpha(1);
+    this.bossBannerContainer.setY(40);
+    this.bossBannerContainer.setScale(0.85);
+    this.tweens.add({
+      targets: this.bossBannerContainer,
+      y: 52,
+      scale: 1,
+      duration: 180,
+      ease: 'Back.easeOut',
+      onComplete: () => {
+        if (this.bossSystem.isActive) {
+          this.tweens.add({
+            targets: this.bossBannerContainer,
+            scale: 1.04,
+            duration: 240,
+            yoyo: true,
+            repeat: -1,
+            ease: 'Sine.easeInOut',
+          });
+        }
+      },
+    });
+  }
+
+  private onBossBarrageEnd(): void {
+    audioSystem.setBossTempo(false);
+    this.chef.clearTint();
+    this.chef.play('chef-walk');
+    this.nextThrowAtMs = this.elapsedMs + 700;
+
+    this.tweens.killTweensOf(this.bossBannerContainer);
+    this.tweens.add({
+      targets: this.bossBannerContainer,
+      alpha: 0,
+      y: 42,
+      duration: 220,
+      ease: 'Quad.easeIn',
+      onComplete: () => {
+        this.bossBannerContainer.setVisible(false);
+      },
+    });
+  }
+
+  private spawnBossThrow(plan: BossThrowPlan, elapsedSec: number): void {
+    this.cameras.main.shake(70, 0.003);
+
+    if (plan.isTehTarik) {
+      this.spawnTehTarik(plan.targetX);
+      return;
+    }
+
+    const def: FoodDefinition = plan.isBomb
+      ? MAMAK_HAZARD
+      : MAMAK_FOODS[Phaser.Math.Between(0, MAMAK_FOODS.length - 1)];
+
+    this.spawnParabolicItem(def, elapsedSec, plan.targetX, 1.08);
+  }
+
   private updateChef(dt: number): void {
     const elapsedSec = this.elapsedMs / 1000;
-    const chefSpeed = 62 + Math.min(48, elapsedSec * 0.45);
-    this.chef.x += this.chefDir * chefSpeed * (dt / 1000);
+    const isBossActive = this.bossSystem.isActive;
+    const chefSpeed = isBossActive ? 95 : 62 + Math.min(48, elapsedSec * 0.45);
+    this.chefBaseX += this.chefDir * chefSpeed * (dt / 1000);
 
-    if (this.chef.x <= CHEF_MIN_X) {
-      this.chef.x = CHEF_MIN_X;
+    if (this.chefBaseX <= CHEF_MIN_X) {
+      this.chefBaseX = CHEF_MIN_X;
       this.chefDir = 1;
-    } else if (this.chef.x >= CHEF_MAX_X) {
-      this.chef.x = CHEF_MAX_X;
+    } else if (this.chefBaseX >= CHEF_MAX_X) {
+      this.chefBaseX = CHEF_MAX_X;
       this.chefDir = -1;
     }
 
+    const shakeOffset = isBossActive ? Math.sin(this.elapsedMs * 0.09) * 3 : 0;
+    this.chef.x = Math.round(this.chefBaseX + shakeOffset);
     this.chef.setFlipX(this.chefDir < 0);
 
-    if (this.elapsedMs >= this.chefThrowAnimUntil) {
+    if (isBossActive) {
+      if (this.chef.anims.currentAnim?.key !== 'chef-angry') {
+        this.chef.play('chef-angry');
+      }
+    } else if (this.elapsedMs >= this.chefThrowAnimUntil) {
       if (this.chef.anims.currentAnim?.key !== 'chef-walk') {
         this.chef.play('chef-walk');
       }
@@ -359,14 +723,13 @@ export class GameScene extends Phaser.Scene {
   }
 
   private tryDash(): void {
-    if (this.isEnding) {
+    if (this.isEnding || this.isPaused) {
       return;
     }
     if (this.elapsedMs < this.dashCooldownUntil) {
       return;
     }
 
-    // Choose dash direction from current input or last facing direction
     const leftDown = this.cursors?.left.isDown || this.keyA?.isDown;
     const rightDown = this.cursors?.right.isDown || this.keyD?.isDown;
     if (leftDown && !rightDown) {
@@ -383,31 +746,44 @@ export class GameScene extends Phaser.Scene {
     this.dashEndTime = this.elapsedMs + DASH_DURATION_MS;
     this.dashCooldownUntil = this.elapsedMs + DASH_COOLDOWN_MS;
     this.player.play('customer-dash');
+    audioSystem.playDash();
 
+    this.tweens.killTweensOf(this.player);
+    this.player.setScale(1, 1);
     this.tweens.add({
       targets: this.player,
-      scaleX: 1.2,
-      scaleY: 0.85,
-      duration: 80,
+      scaleX: 1.24,
+      scaleY: 0.82,
+      duration: 85,
       yoyo: true,
       ease: 'Quad.easeOut',
     });
   }
 
   private updateSpawning(): void {
+    // Suppress normal random throws while Boss telegraph/barrage is active
+    if (this.bossSystem.isActive) {
+      return;
+    }
+
+    // Periodic Teh Tarik curved bonus spawn
+    if (this.elapsedMs >= this.nextTehTarikAtMs) {
+      this.spawnTehTarik(this.chef.x);
+      this.nextTehTarikAtMs = this.elapsedMs + getNextTehTarikDelayMs(false);
+    }
+
     if (this.elapsedMs < this.nextThrowAtMs) {
       return;
     }
 
     const elapsedSec = this.elapsedMs / 1000;
-    this.spawnItem(elapsedSec);
+    this.spawnNormalItem(elapsedSec);
     const interval = getThrowIntervalMs(elapsedSec, this.mode);
     const jitter = Phaser.Math.Between(-90, 90);
     this.nextThrowAtMs = this.elapsedMs + Math.max(360, interval + jitter);
   }
 
-  private spawnItem(elapsedSec: number): void {
-    // Chef toss telegraph animation
+  private spawnNormalItem(elapsedSec: number): void {
     this.chef.play('chef-throw');
     this.chefThrowAnimUntil = this.elapsedMs + 220;
 
@@ -416,6 +792,22 @@ export class GameScene extends Phaser.Scene {
       ? MAMAK_HAZARD
       : MAMAK_FOODS[Phaser.Math.Between(0, MAMAK_FOODS.length - 1)];
 
+    const spread = getHorizontalSpread(elapsedSec, this.mode);
+    const targetX = Phaser.Math.Clamp(
+      this.chef.x + Phaser.Math.Between(-spread, spread),
+      56,
+      424,
+    );
+
+    this.spawnParabolicItem(def, elapsedSec, targetX, 1);
+  }
+
+  private spawnParabolicItem(
+    def: FoodDefinition,
+    elapsedSec: number,
+    targetX: number,
+    speedScale: number,
+  ): void {
     const sprite = this.itemsGroup.create(
       Math.round(this.chef.x),
       THROW_ORIGIN_Y,
@@ -427,18 +819,10 @@ export class GameScene extends Phaser.Scene {
     body.setSize(20, 20);
     body.setOffset(4, 4);
 
-    const gravityY = getGravityY(elapsedSec, this.mode) * (def.gravityScale ?? 1);
-    const launchSpeed = getLaunchSpeed(elapsedSec, this.mode);
-    const spread = getHorizontalSpread(elapsedSec, this.mode);
-
-    const targetX = Phaser.Math.Clamp(
-      this.chef.x + Phaser.Math.Between(-spread, spread),
-      56,
-      424,
-    );
+    const gravityY = getGravityY(elapsedSec, this.mode) * (def.gravityScale ?? 1) * speedScale;
+    const launchSpeed = getLaunchSpeed(elapsedSec, this.mode) * speedScale;
     const vy = -launchSpeed * Phaser.Math.FloatBetween(0.55, 0.85);
     const dy = PLAYER_Y - THROW_ORIGIN_Y;
-    // Solve 0.5 * g * t^2 + vy * t - dy = 0 for positive t
     const disc = vy * vy + 2 * gravityY * dy;
     const flightTime = (-vy + Math.sqrt(Math.max(1, disc))) / gravityY;
     const vx = (targetX - this.chef.x) / Math.max(0.35, flightTime);
@@ -449,6 +833,49 @@ export class GameScene extends Phaser.Scene {
     const itemData: FallingItemData = {
       def,
       spinSpeed: Phaser.Math.FloatBetween(-140, 140),
+      ageSec: 0,
+    };
+    sprite.setData('itemData', itemData);
+  }
+
+  private spawnTehTarik(originX: number): void {
+    if (!this.bossSystem.isActive) {
+      this.chef.play('chef-throw');
+      this.chefThrowAnimUntil = this.elapsedMs + 240;
+    }
+
+    const motion = createTehTarikMotionConfig(originX);
+    const startX = computeCurvedX(
+      motion.originX,
+      0,
+      motion.amplitude,
+      motion.frequency,
+      motion.phase,
+    );
+
+    const glow = this.add
+      .circle(Math.round(startX), THROW_ORIGIN_Y, 15, PALETTE.goldAccent, 0.34)
+      .setDepth(8);
+
+    const sprite = this.itemsGroup.create(
+      Math.round(startX),
+      THROW_ORIGIN_Y,
+      TEH_TARIK_DEF.key,
+    ) as Phaser.Physics.Arcade.Sprite;
+
+    sprite.setDepth(9);
+    const body = sprite.body as Phaser.Physics.Arcade.Body;
+    body.setAllowGravity(false);
+    body.setVelocity(0, motion.fallSpeed);
+    body.setSize(22, 22);
+    body.setOffset(3, 3);
+
+    const itemData: FallingItemData = {
+      def: TEH_TARIK_DEF,
+      spinSpeed: 0,
+      curved: motion,
+      ageSec: 0,
+      glow,
     };
     sprite.setData('itemData', itemData);
   }
@@ -462,13 +889,54 @@ export class GameScene extends Phaser.Scene {
       const data = item.getData('itemData') as FallingItemData | undefined;
       if (!data) continue;
 
-      item.angle += data.spinSpeed * dtSec;
+      data.ageSec += dtSec;
+
+      if (data.curved) {
+        const nextX = computeCurvedX(
+          data.curved.originX,
+          data.ageSec,
+          data.curved.amplitude,
+          data.curved.frequency,
+          data.curved.phase,
+        );
+        const tilt = Math.cos(data.ageSec * data.curved.frequency * Math.PI * 2 + data.curved.phase) * 14;
+        item.x = nextX;
+        item.angle = tilt;
+
+        if (data.glow && data.glow.active) {
+          data.glow.setPosition(Math.round(item.x), Math.round(item.y));
+          data.glow.setScale(0.92 + Math.sin(data.ageSec * 10) * 0.14);
+        }
+
+        // Shimmering cream & gold froth trail
+        if (Math.random() < 0.55) {
+          const froth = this.add
+            .image(
+              item.x + Phaser.Math.Between(-5, 5),
+              item.y - 6 + Phaser.Math.Between(-3, 3),
+              'px',
+            )
+            .setTint(Math.random() < 0.55 ? 0xfff6d6 : PALETTE.goldAccent)
+            .setScale(Phaser.Math.FloatBetween(1.1, 2.0))
+            .setDepth(8);
+          this.tweens.add({
+            targets: froth,
+            y: froth.y - 10,
+            alpha: 0,
+            duration: 280,
+            onComplete: () => froth.destroy(),
+          });
+        }
+      } else {
+        item.angle += data.spinSpeed * dtSec;
+      }
 
       // Hazard spark flicker
-      if (data.def.kind === 'hazard' && Math.random() < 0.28) {
+      if (data.def.kind === 'hazard' && Math.random() < 0.34) {
         const spark = this.add
           .image(item.x + Phaser.Math.Between(-4, 4), item.y - 10, 'px')
           .setTint(Math.random() < 0.5 ? PALETTE.goldAccent : PALETTE.chiliRed)
+          .setScale(1.3)
           .setDepth(9);
         this.tweens.add({
           targets: spark,
@@ -481,16 +949,26 @@ export class GameScene extends Phaser.Scene {
 
       if (item.y >= GROUND_MISS_Y) {
         if (data.def.kind === 'food' || data.def.kind === 'bonus') {
-          this.handleFoodMiss(item);
+          this.handleFoodMiss(item, data);
         } else {
-          item.destroy();
+          this.destroyItemWithExtras(item, data);
         }
       }
     }
   }
 
+  private destroyItemWithExtras(
+    item: Phaser.Physics.Arcade.Sprite,
+    data?: FallingItemData,
+  ): void {
+    if (data?.glow && data.glow.active) {
+      data.glow.destroy();
+    }
+    item.destroy();
+  }
+
   private handleItemCatchOrHit(item: Phaser.Physics.Arcade.Sprite): void {
-    if (!item.active || this.isEnding) {
+    if (!item.active || this.isEnding || this.isPaused) {
       return;
     }
     const data = item.getData('itemData') as FallingItemData | undefined;
@@ -502,46 +980,59 @@ export class GameScene extends Phaser.Scene {
       if (this.elapsedMs < this.invulnUntil) {
         return;
       }
-      this.handleBombHit(item);
+      this.handleBombHit(item, data);
     } else {
-      this.handleFoodCatch(item, data.def);
+      this.handleFoodCatch(item, data);
     }
   }
 
-  private handleFoodCatch(item: Phaser.Physics.Arcade.Sprite, def: FoodDefinition): void {
+  private handleFoodCatch(item: Phaser.Physics.Arcade.Sprite, data: FallingItemData): void {
     const x = Math.round(item.x);
     const y = Math.round(item.y);
-    item.destroy();
+    const def = data.def;
+    const isBonus = def.kind === 'bonus';
+    this.destroyItemWithExtras(item, data);
 
+    const prevMultiplier = this.scoreSystem.multiplier;
     const result = this.scoreSystem.catchFood(def.points, def.bonusCombo);
+    const tieredUp = result.multiplier > prevMultiplier;
 
     // Squash-and-stretch on customer catch
     this.tweens.killTweensOf(this.player);
     this.player.setScale(1, 1);
     this.tweens.add({
       targets: this.player,
-      scaleX: 1.18,
-      scaleY: 0.86,
-      duration: 85,
+      scaleX: isBonus ? 1.26 : 1.18,
+      scaleY: isBonus ? 0.8 : 0.86,
+      duration: 90,
       yoyo: true,
       ease: 'Quad.easeOut',
     });
 
-    const color =
-      result.multiplier >= 3
-        ? PALETTE.hex.goldAccent
-        : result.multiplier >= 2
-          ? '#FFE066'
-          : PALETTE.hex.parchment;
-    this.spawnFloatingText(x, y - 10, `+${result.pointsAdded}`, color);
-    this.spawnBurst(x, y, PALETTE.goldAccent, 5);
+    if (isBonus) {
+      audioSystem.playTehTarik();
+      this.spawnFloatingText(x, y - 12, `TARIK! +${result.pointsAdded}`, PALETTE.hex.goldAccent, 10);
+      this.spawnBurst(x, y, PALETTE.goldAccent, 8);
+      this.spawnBurst(x, y - 4, 0xfff6d6, 6);
+    } else {
+      audioSystem.playCatch(result.multiplier);
+      const color =
+        result.multiplier >= 3
+          ? PALETTE.hex.goldAccent
+          : result.multiplier >= 2
+            ? '#FFE066'
+            : PALETTE.hex.parchment;
+      this.spawnFloatingText(x, y - 10, `+${result.pointsAdded}`, color);
+      this.spawnBurst(x, y, PALETTE.goldAccent, 4);
+      this.spawnBurst(x, y, PALETTE.parchment, 3);
+    }
 
-    this.syncHud(result.multiplier > 1);
+    this.syncHud(result.combo > 0, tieredUp);
   }
 
-  private handleFoodMiss(item: Phaser.Physics.Arcade.Sprite): void {
+  private handleFoodMiss(item: Phaser.Physics.Arcade.Sprite, data: FallingItemData): void {
     const x = Math.round(item.x);
-    item.destroy();
+    this.destroyItemWithExtras(item, data);
 
     if (this.isEnding) {
       return;
@@ -549,24 +1040,27 @@ export class GameScene extends Phaser.Scene {
 
     // Missing food resets combo ONLY — never costs a life.
     this.scoreSystem.missFood();
+    audioSystem.playMiss();
     this.spawnFloatingText(x, GROUND_MISS_Y - 12, 'MISS!', PALETTE.hex.parchmentShade, 7);
-    this.syncHud(false);
+    this.syncHud(false, false);
   }
 
-  private handleBombHit(item: Phaser.Physics.Arcade.Sprite): void {
+  private handleBombHit(item: Phaser.Physics.Arcade.Sprite, data: FallingItemData): void {
     const x = Math.round(item.x);
     const y = Math.round(item.y);
-    item.destroy();
+    this.destroyItemWithExtras(item, data);
 
     const result = this.scoreSystem.hitBomb();
     this.invulnUntil = this.elapsedMs + INVULN_DURATION_MS;
     this.hurtAnimUntil = this.elapsedMs + 340;
     this.player.play('customer-hurt');
+    audioSystem.playBombHit();
 
-    this.cameras.main.shake(160, 0.009);
+    this.cameras.main.shake(180, 0.01);
     this.spawnFloatingText(x, y - 12, 'BOOM! -1', PALETTE.hex.chiliRed, 8);
-    this.spawnBurst(x, y, PALETTE.chiliRed, 8);
-    this.syncHud(false);
+    this.spawnBurst(x, y, PALETTE.chiliRed, 7);
+    this.spawnBurst(x, y, 0xff8c24, 6);
+    this.syncHud(false, false);
 
     if (result.isGameOver) {
       this.endRun();
@@ -578,6 +1072,7 @@ export class GameScene extends Phaser.Scene {
       return;
     }
     this.isEnding = true;
+    audioSystem.setBossTempo(false);
 
     const elapsedSeconds = this.elapsedMs / 1000;
     const score = this.scoreSystem.score;
@@ -604,7 +1099,25 @@ export class GameScene extends Phaser.Scene {
     });
   }
 
-  private syncHud(pulseCombo = false): void {
+  private redrawComboBadge(mult: number): void {
+    this.comboBadgeBg.clear();
+    const fillColor =
+      mult >= 5
+        ? PALETTE.chiliRed
+        : mult >= 3
+          ? 0xff9224
+          : mult >= 2
+            ? PALETTE.goldAccent
+            : PALETTE.parchmentShade;
+
+    drawStarburstBadge(this.comboBadgeBg, 0, 0, 12, fillColor, PALETTE.woodOutline);
+    this.comboBadgeText.setText(`x${mult}`);
+    this.comboBadgeText.setColor(
+      mult >= 5 ? PALETTE.hex.goldAccent : PALETTE.hex.woodOutline,
+    );
+  }
+
+  private syncHud(pulseCombo = false, tieredUp = false): void {
     const lives = this.scoreSystem.lives;
     for (let i = 0; i < this.heartSprites.length; i++) {
       const active = i < lives;
@@ -612,28 +1125,23 @@ export class GameScene extends Phaser.Scene {
       this.heartSprites[i].setTint(active ? 0xffffff : PALETTE.woodOutline);
     }
 
-    this.scoreText.setText(`${this.scoreSystem.score}`);
+    this.scoreText.setText(String(this.scoreSystem.score).padStart(5, '0'));
 
     const mult = this.scoreSystem.multiplier;
-    const combo = this.scoreSystem.combo;
-    this.comboText.setText(combo > 0 ? `x${mult} (${combo})` : 'x1');
-    this.comboText.setColor(
-      mult >= 3
-        ? PALETTE.hex.chiliRed
-        : mult >= 2
-          ? PALETTE.hex.pandanGreen
-          : PALETTE.hex.woodDark,
-    );
+    if (mult !== this.lastMultiplier) {
+      this.redrawComboBadge(mult);
+      this.lastMultiplier = mult;
+    }
 
-    if (pulseCombo) {
-      this.tweens.killTweensOf(this.comboText);
-      this.comboText.setScale(1);
+    if (pulseCombo || tieredUp) {
+      this.tweens.killTweensOf(this.comboBadgeContainer);
+      this.comboBadgeContainer.setScale(1);
       this.tweens.add({
-        targets: this.comboText,
-        scale: 1.25,
-        duration: 90,
+        targets: this.comboBadgeContainer,
+        scale: tieredUp ? 1.42 : 1.18,
+        duration: tieredUp ? 130 : 85,
         yoyo: true,
-        ease: 'Quad.easeOut',
+        ease: 'Back.easeOut',
       });
     }
   }
@@ -643,7 +1151,7 @@ export class GameScene extends Phaser.Scene {
     const ratio = 1 - remaining / DASH_COOLDOWN_MS;
     const ready = remaining <= 0;
 
-    this.dashButton.setEnabled(ready && !this.isEnding);
+    this.dashButton.setEnabled(ready && !this.isEnding && !this.isPaused);
 
     const barW = 28;
     const barH = 4;
@@ -662,6 +1170,29 @@ export class GameScene extends Phaser.Scene {
     this.dashBarFill.fillRect(bx, by, Math.round(barW * Phaser.Math.Clamp(ratio, 0, 1)), barH);
   }
 
+  private spawnChefSteamPuff(): void {
+    const puff = this.add
+      .image(
+        this.chef.x + Phaser.Math.Between(-16, 16),
+        CHEF_Y - 26 + Phaser.Math.Between(-4, 4),
+        'px',
+      )
+      .setTint(0xffffff)
+      .setScale(Phaser.Math.FloatBetween(1.8, 2.8))
+      .setAlpha(0.85)
+      .setDepth(6);
+    this.tweens.add({
+      targets: puff,
+      y: puff.y - 16,
+      x: puff.x + Phaser.Math.Between(-6, 6),
+      alpha: 0,
+      scale: 0.8,
+      duration: 320,
+      ease: 'Quad.easeOut',
+      onComplete: () => puff.destroy(),
+    });
+  }
+
   private spawnFloatingText(
     x: number,
     y: number,
@@ -669,8 +1200,9 @@ export class GameScene extends Phaser.Scene {
     color: string,
     fontSize = 9,
   ): void {
+    const clampedX = Phaser.Math.Clamp(x, 42, NATIVE_WIDTH - 42);
     const txt = this.add
-      .text(x, y, message, {
+      .text(clampedX, y, message, {
         fontFamily: FONT_FAMILY,
         fontSize: `${fontSize}px`,
         color,
@@ -678,13 +1210,13 @@ export class GameScene extends Phaser.Scene {
         strokeThickness: 3,
       })
       .setOrigin(0.5)
-      .setDepth(25);
+      .setDepth(28);
 
     this.tweens.add({
       targets: txt,
-      y: y - 20,
+      y: y - 22,
       alpha: 0,
-      duration: 580,
+      duration: 620,
       ease: 'Cubic.easeOut',
       onComplete: () => txt.destroy(),
     });
@@ -692,15 +1224,15 @@ export class GameScene extends Phaser.Scene {
 
   private spawnBurst(x: number, y: number, tint: number, count: number): void {
     for (let i = 0; i < count; i++) {
-      const p = this.add.image(x, y, 'px').setTint(tint).setScale(1.5).setDepth(22);
+      const p = this.add.image(x, y, 'px').setTint(tint).setScale(1.6).setDepth(22);
       const angle = (Math.PI * 2 * i) / count + Phaser.Math.FloatBetween(-0.3, 0.3);
-      const dist = Phaser.Math.Between(10, 22);
+      const dist = Phaser.Math.Between(10, 24);
       this.tweens.add({
         targets: p,
         x: x + Math.cos(angle) * dist,
         y: y + Math.sin(angle) * dist,
         alpha: 0,
-        duration: 260,
+        duration: 280,
         ease: 'Quad.easeOut',
         onComplete: () => p.destroy(),
       });
@@ -708,7 +1240,7 @@ export class GameScene extends Phaser.Scene {
   }
 
   private spawnDashDust(): void {
-    if (Math.random() > 0.45) {
+    if (Math.random() > 0.48) {
       return;
     }
     const dust = this.add
@@ -739,6 +1271,9 @@ export class GameScene extends Phaser.Scene {
       playerX: Math.round(this.player.x),
       dashReady: this.elapsedMs >= this.dashCooldownUntil,
       activeItems: this.itemsGroup.countActive(true),
+      paused: this.isPaused,
+      bossState: this.bossSystem.state,
+      muted: audioSystem.isMuted(),
     });
   }
 }

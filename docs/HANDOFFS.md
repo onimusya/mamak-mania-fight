@@ -36,3 +36,17 @@ Chronological record of completed tasks, subagent owners, critic verdicts, and c
   - Built `BootScene`, `TitleScene`, `GameScene`, `GameOverScene` with Top-counter Chef thrower, Hungry Customer movement + Dash/Slide, food catching, combo-only miss reset, and bomb/3-lives loop.
   - **Critic Loop Fixes:** Added foreground wooden counter occlusion crop so Chef stands behind counter; switched Phaser to `NO_CENTER` for exact `0px` symmetric mobile centering (`390×844` & `844×390`); gated touch `DASH` button on `(pointer: coarse)` + touch input; cleaned Title Screen flanking icons.
 - **Next:** Phase 2 Experience (`task-20261128-003.md`) — Stardew-Malaysian UI upgrade, Teh Tarik curved bonus, Angry Mamak Chef 5-throw boss event, Pause overlay, and 16-bit procedural Web Audio SFX/BGM.
+
+---
+
+## 2026-11-29 — Task 003: Phase 2 Experience
+- **Builder:** Phase 2 Experience Builder (`self`)
+- **Critic:** Phase 2 Harsh Browser Critic (`browser`, fresh context)
+- **Status:** Done (**PASS**)
+- **Summary:**
+  - Upgraded UI to Stardew × Malaysian carved-wood & parchment carpentry (`WoodPanel.ts`), stacked two-line `"MAMAK / MANIA"` hanging signboard, pixel clock + 3 hearts HUD, 5-digit score + Golden Starburst Combo Badge, and full Pause modal (`P`/`Esc`/`II`).
+  - Implemented **Teh Tarik Bonus** (`TehTarikSystem.ts`) with visible sinusoidal curved S-trajectory, golden glow aura, froth particles, +150 × multiplier pts, and +3 combo streak.
+  - Implemented **Boss Event — Angry Mamak Chef** (`BossSystem.ts`) with chili-red `"AMUK! ANGRY CHEF!"` banner, fiery Chef + steam puffs, camera shake, faster BGM tempo, and 5-object fair barrage.
+  - Implemented procedural 16-bit Web Audio API SFX + upbeat chiptune BGM (`AudioSystem.ts`) with persistent mute toggle and 0 console errors.
+  - Vitest: **26/26 tests passed** across 5 suites; live Critic verified Title, HUD, Pause, Teh Tarik, Angry Chef Boss, and Mobile centering with 0 console/network errors.
+- **Next:** Phase 3 Enhancement (`task-20261128-004.md`) — Pasar Malam Mode (unlock milestone, night-market backdrop & string lights, Pasar Malam foods & Mercun hazards, Title Screen mode selector) + Phase 2 Critic visual polish items.
