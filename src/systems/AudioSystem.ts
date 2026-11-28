@@ -146,6 +146,22 @@ export class AudioSystem {
     this.playTone(760, 'square', 0.045, 0.07, 0.035);
   }
 
+  playLocked(): void {
+    if (this.muted) return;
+    this.playTone(190, 'square', 0.06, 0.08, 0);
+    this.playTone(150, 'square', 0.09, 0.08, 0.06);
+  }
+
+  playUnlock(): void {
+    if (this.muted) return;
+    // Joyful Malaysian-arcade celebration fanfare arpeggio
+    const notes = [523.25, 659.25, 783.99, 1046.5, 1318.51];
+    notes.forEach((freq, idx) => {
+      this.playTone(freq, 'square', idx === notes.length - 1 ? 0.28 : 0.1, 0.11, idx * 0.065);
+      this.playTone(freq * 0.5, 'triangle', 0.12, 0.08, idx * 0.065);
+    });
+  }
+
   playGameOver(): void {
     if (this.muted) return;
     const notes = [392.0, 349.23, 329.63, 261.63];

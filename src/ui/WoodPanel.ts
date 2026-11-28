@@ -14,7 +14,7 @@ export interface WoodPanelOptions {
   alpha?: number;
 }
 
-export type WoodButtonVariant = 'pandan' | 'wood' | 'gold' | 'chili';
+export type WoodButtonVariant = 'pandan' | 'wood' | 'gold' | 'chili' | 'pasar' | 'locked';
 
 export interface WoodButtonConfig {
   x: number;
@@ -25,6 +25,7 @@ export interface WoodButtonConfig {
   fontSize?: number;
   variant?: WoodButtonVariant;
   onClick: () => void;
+  onHover?: (hovered: boolean) => void;
   depth?: number;
   silent?: boolean;
 }
@@ -55,6 +56,37 @@ export function drawWoodRect(
   const shadow = options.shadowColor ?? PALETTE.woodDark;
   const fill = options.fillColor ?? PALETTE.parchment;
   const alpha = options.alpha ?? 1;
+
+  // Compact buttons/plaques (<= 36px wide or <= 24px tall) use a clean thin bevel
+  // so inner borders never cut across tiny labels like "SFX" or "II".
+  const isCompact = rw <= 36 || rh <= 24;
+
+  if (isCompact) {
+    // 1px outer dark espresso border
+    g.fillStyle(outline, alpha);
+    g.fillRect(rx, ry, rw, rh);
+
+    // 2px carved wood rim
+    g.fillStyle(frame, alpha);
+    g.fillRect(rx + 1, ry + 1, rw - 2, rh - 2);
+
+    // Top & left highlight (1px)
+    g.fillStyle(highlight, alpha);
+    g.fillRect(rx + 1, ry + 1, rw - 2, 1);
+    g.fillRect(rx + 1, ry + 1, 1, rh - 2);
+
+    // Bottom & right shadow (1px)
+    g.fillStyle(shadow, alpha);
+    g.fillRect(rx + 1, ry + rh - 2, rw - 2, 1);
+    g.fillRect(rx + rw - 2, ry + 1, 1, rh - 2);
+
+    // Clean interior fill
+    if (rw > 6 && rh > 6) {
+      g.fillStyle(fill, alpha);
+      g.fillRect(rx + 3, ry + 3, rw - 6, rh - 6);
+    }
+    return;
+  }
 
   // Outer dark espresso border (2px)
   g.fillStyle(outline, alpha);
@@ -150,6 +182,7 @@ export function drawStarburstBadge(
   radius: number,
   fillColor: number = PALETTE.goldAccent,
   outlineColor: number = PALETTE.woodOutline,
+  accentRingColor?: number,
 ): void {
   const spikes = 10;
   const innerR = radius * 0.68;
@@ -171,7 +204,16 @@ export function drawStarburstBadge(
 
   // Dark espresso outer silhouette
   graphics.fillStyle(outlineColor, 1);
-  graphics.fillPoints(buildPoints(radius + 1.5, innerR + 1.5), true);
+  graphics.fillPoints(
+    buildPoints(radius + (accentRingColor !== undefined ? 2.5 : 1.5), innerR + (accentRingColor !== undefined ? 2.5 : 1.5)),
+    true,
+  );
+
+  // Optional crisp accent ring (e.g. Chili Red ring around Gold starburst)
+  if (accentRingColor !== undefined) {
+    graphics.fillStyle(accentRingColor, 1);
+    graphics.fillPoints(buildPoints(radius + 1.2, innerR + 1.2), true);
+  }
 
   // Main starburst fill
   graphics.fillStyle(fillColor, 1);
@@ -302,6 +344,18 @@ const BUTTON_PALETTES: Record<
     pressed: 0xa6261a,
     text: PALETTE.hex.parchment,
   },
+  pasar: {
+    normal: PALETTE.indigoMid,
+    hover: PALETTE.indigoLight,
+    pressed: PALETTE.indigoDark,
+    text: PALETTE.hex.goldAccent,
+  },
+  locked: {
+    normal: 0x4a3d38,
+    hover: 0x574842,
+    pressed: 0x3b302c,
+    text: '#C8B8A6',
+  },
 };
 
 export function createWoodButton(
@@ -367,12 +421,14 @@ export function createWoodButton(
     if (!enabled) return;
     hovered = true;
     redraw();
+    config.onHover?.(true);
   });
 
   container.on('pointerout', () => {
     hovered = false;
     pressed = false;
     redraw();
+    config.onHover?.(false);
   });
 
   container.on('pointerdown', (pointer: Phaser.Input.Pointer) => {

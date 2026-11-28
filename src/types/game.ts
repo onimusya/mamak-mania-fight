@@ -37,6 +37,7 @@ export interface MamakDebugState {
   paused?: boolean;
   bossState?: string;
   muted?: boolean;
+  pasarMalamUnlocked?: boolean;
 }
 
 declare global {
@@ -62,6 +63,9 @@ export const PALETTE = {
   pandanGreen: 0x4e9f3d,
   pandanDark: 0x357229,
   pandanLight: 0x73c45f,
+  indigoDark: 0x261f52,
+  indigoMid: 0x3b3175,
+  indigoLight: 0x5648a3,
   hex: {
     woodOutline: '#2B1810',
     woodDark: '#5C321C',
@@ -90,6 +94,30 @@ export const MAMAK_HAZARD: FoodDefinition = {
   bonusCombo: 0,
   gravityScale: 1.04,
 };
+
+export const PASAR_MALAM_FOODS: readonly FoodDefinition[] = [
+  { key: 'ramly-burger', label: 'Ramly Burger', points: 35, kind: 'food', bonusCombo: 0, gravityScale: 1.0 },
+  { key: 'apam-balik', label: 'Apam Balik', points: 30, kind: 'food', bonusCombo: 0, gravityScale: 0.94 },
+  { key: 'cendol', label: 'Cendol', points: 50, kind: 'food', bonusCombo: 0, gravityScale: 1.12 },
+  { key: 'keropok-lekor', label: 'Keropok Lekor', points: 25, kind: 'food', bonusCombo: 0, gravityScale: 1.04 },
+];
+
+export const PASAR_MALAM_HAZARD: FoodDefinition = {
+  key: 'mercun',
+  label: 'Mercun',
+  points: 0,
+  kind: 'hazard',
+  bonusCombo: 0,
+  gravityScale: 1.08,
+};
+
+export function getFoodsForMode(mode: GameMode): readonly FoodDefinition[] {
+  return mode === 'pasar-malam' ? PASAR_MALAM_FOODS : MAMAK_FOODS;
+}
+
+export function getHazardForMode(mode: GameMode): FoodDefinition {
+  return mode === 'pasar-malam' ? PASAR_MALAM_HAZARD : MAMAK_HAZARD;
+}
 
 export function formatTimeMMSS(totalSeconds: number): string {
   const safe = Math.max(0, Math.floor(totalSeconds));

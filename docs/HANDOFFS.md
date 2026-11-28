@@ -50,3 +50,16 @@ Chronological record of completed tasks, subagent owners, critic verdicts, and c
   - Implemented procedural 16-bit Web Audio API SFX + upbeat chiptune BGM (`AudioSystem.ts`) with persistent mute toggle and 0 console errors.
   - Vitest: **26/26 tests passed** across 5 suites; live Critic verified Title, HUD, Pause, Teh Tarik, Angry Chef Boss, and Mobile centering with 0 console/network errors.
 - **Next:** Phase 3 Enhancement (`task-20261128-004.md`) — Pasar Malam Mode (unlock milestone, night-market backdrop & string lights, Pasar Malam foods & Mercun hazards, Title Screen mode selector) + Phase 2 Critic visual polish items.
+
+---
+
+## 2026-11-29 — Task 004: Phase 3 Enhancement & Final QA
+- **Builder:** Phase 3 Enhancement Builder (`self`)
+- **Critic:** Final QA Harsh Browser Critic (`browser`, fresh context)
+- **Status:** Done (**FINAL PASS**)
+- **Summary:**
+  - Implemented **Pasar Malam Mode**: night-market backdrop (`bg-pasar-malam.png`), Chef occluded cleanly behind Pasar Malam stall counter (`depth=7`), twinkling warm golden fairy lights, Pasar Malam food roster (`ramly-burger`, `apam-balik`, `cendol`, `keropok-lekor`), and sparking red `mercun` firecracker hazards.
+  - Implemented unlock milestone (`score >= 1000 || elapsedSeconds >= 60`) persisted in `localStorage` with Pandan-green `"PASAR MALAM UNLOCKED!"` celebration toast, fanfare SFX, and Title Screen carved-wood Mode Selector (plus per-mode separate high scores).
+  - Applied all Phase 2 Critic polish fixes: Chef remains fiery red throughout full Angry Chef telegraph + 5-throw barrage; Golden Starburst Combo Badge pops cleanly off bottom-right of Score plaque; removed compact `SFX` button line artifact and Title amber halo; crisp `"MALAYSIAN STREET ARCADE"` subtitle.
+  - Vitest: **30/30 tests passed** across 6 test suites; `tsc --noEmit && vite build` exited 0; live Critic verified Desktop (`1280×720`), reload persistence, Pasar Malam gameplay, and Mobile (`390×844`) with **0 console errors** and **50/50 HTTP 200** requests.
+- **Release Status:** Complete & ready to play!

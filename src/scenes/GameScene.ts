@@ -22,8 +22,8 @@ import {
   type FoodDefinition,
   formatTimeMMSS,
   type GameMode,
-  MAMAK_FOODS,
-  MAMAK_HAZARD,
+  getFoodsForMode,
+  getHazardForMode,
   NATIVE_HEIGHT,
   NATIVE_WIDTH,
   PALETTE,
@@ -48,8 +48,17 @@ interface FallingItemData {
 
 const CHEF_MIN_X = 110;
 const CHEF_MAX_X = 370;
-const CHEF_Y = 98;
-const THROW_ORIGIN_Y = 108;
+const MAMAK_CHEF_Y = 98;
+const MAMAK_THROW_ORIGIN_Y = 108;
+const PASAR_CHEF_Y = 68;
+const PASAR_THROW_ORIGIN_Y = 78;
+
+const PASAR_FAIRY_LIGHTS: ReadonlyArray<[number, number]> = [
+  [18, 56], [42, 48], [74, 34], [108, 18], [142, 22], [174, 14],
+  [208, 20], [240, 24], [272, 20], [306, 14], [338, 22], [372, 18],
+  [406, 34], [438, 48], [462, 56],
+  [76, 57], [134, 57], [192, 57], [288, 57], [346, 57], [404, 57],
+];
 
 const PLAYER_MIN_X = 36;
 const PLAYER_MAX_X = 444;
@@ -67,9 +76,13 @@ export class GameScene extends Phaser.Scene {
   private bossSystem!: BossSystem;
 
   private chef!: Phaser.GameObjects.Sprite;
+  private chefY = MAMAK_CHEF_Y;
+  private throwOriginY = MAMAK_THROW_ORIGIN_Y;
   private chefBaseX = 240;
   private chefDir = 1;
   private chefThrowAnimUntil = 0;
+  private bossVisualActive = false;
+  private unlockedPasarMalamThisRun = false;
 
   private player!: Phaser.Physics.Arcade.Sprite;
   private facingDir = 1;
@@ -110,9 +123,11 @@ export class GameScene extends Phaser.Scene {
   private dashBarBg!: Phaser.GameObjects.Graphics;
   private dashBarFill!: Phaser.GameObjects.Graphics;
   private dashButton!: WoodButtonHandle;
+  private mobileHintText?: Phaser.GameObjects.Text;
 
-  // Boss Warning Banner
+  // Boss Warning Banner & Unlock Toast
   private bossBannerContainer!: Phaser.GameObjects.Container;
+  private unlockToastContainer!: Phaser.GameObjects.Container;
 
   // Pause Modal
   private pauseModalContainer!: Phaser.GameObjects.Container;
@@ -132,9 +147,13 @@ export class GameScene extends Phaser.Scene {
     this.elapsedMs = 0;
     this.nextThrowAtMs = 650;
     this.nextTehTarikAtMs = getNextTehTarikDelayMs(true);
+    this.chefY = this.mode === 'pasar-malam' ? PASAR_CHEF_Y : MAMAK_CHEF_Y;
+    this.throwOriginY = this.mode === 'pasar-malam' ? PASAR_THROW_ORIGIN_Y : MAMAK_THROW_ORIGIN_Y;
     this.chefBaseX = 240;
     this.chefDir = 1;
     this.chefThrowAnimUntil = 0;
+    this.bossVisualActive = false;
+    this.unlockedPasarMalamThisRun = false;
     this.facingDir = 1;
     this.dashEndTime = 0;
     this.dashCooldownUntil = 0;
@@ -146,6 +165,7 @@ export class GameScene extends Phaser.Scene {
     this.pointerDragActive = false;
     this.pointerTargetX = 240;
     this.heartSprites = [];
+    this.mobileHintText = undefined;
 
     // Ensure physics & tweens are active if coming from a paused restart
     this.physics.world.resume();
@@ -162,17 +182,26 @@ export class GameScene extends Phaser.Scene {
     });
 
     // Background (480x270)
-    this.add.image(0, 0, 'bg-mamak-day').setOrigin(0, 0).setDepth(0);
+    const isPasarMalam = this.mode === 'pasar-malam';
+    const bgKey = isPasarMalam ? 'bg-pasar-malam' : 'bg-mamak-day';
+    this.add.image(0, 0, bgKey).setOrigin(0, 0).setDepth(0);
+
+    // Twinkling warm golden fairy lights in Pasar Malam night-market mode
+    if (isPasarMalam) {
+      this.setupPasarFairyLights();
+    }
 
     // Mamak Chef pacing behind the top stall counter (occluded by foreground counter slice)
-    this.chef = this.add.sprite(240, CHEF_Y, 'chef', 0).setScale(1.15).setDepth(5);
+    this.chef = this.add.sprite(240, this.chefY, 'chef', 0).setScale(1.15).setDepth(5);
     this.chef.play('chef-walk');
 
     // Foreground wooden counter overlay so Chef stands genuinely behind the counter
+    const counterCropY = isPasarMalam ? 82 : 115;
+    const counterCropH = isPasarMalam ? 32 : 48;
     this.add
-      .image(0, 0, 'bg-mamak-day')
+      .image(0, 0, bgKey)
       .setOrigin(0, 0)
-      .setCrop(0, 115, 480, 48)
+      .setCrop(0, counterCropY, NATIVE_WIDTH, counterCropH)
       .setDepth(7);
 
     // Hungry Customer along the tiled floor
@@ -201,6 +230,7 @@ export class GameScene extends Phaser.Scene {
 
     this.setupHud();
     this.setupBossBanner();
+    this.setupUnlockToast();
     this.setupPauseModal();
     this.setupInput();
     this.syncHud();
@@ -216,6 +246,7 @@ export class GameScene extends Phaser.Scene {
 
     if (!this.isEnding) {
       this.elapsedMs += dt;
+      this.checkPasarMalamUnlock();
       this.updateBossEvent(dt);
       this.updateChef(dt);
       this.updatePlayer(dt);
@@ -254,36 +285,9 @@ export class GameScene extends Phaser.Scene {
       .setOrigin(1, 0.5)
       .setDepth(21);
 
-    // Top-right carved-wood plaque: 5-digit padded Score + Golden Starburst Combo Badge
-    createWoodPanel(this, 290, 6, 126, 28, {
-      fillColor: PALETTE.parchment,
-    }).setDepth(20);
-
-    this.scoreText = this.add
-      .text(300, 20, '00000', {
-        fontFamily: FONT_FAMILY,
-        fontSize: '9px',
-        color: PALETTE.hex.woodOutline,
-      })
-      .setOrigin(0, 0.5)
-      .setDepth(21);
-
-    // Golden Starburst Combo Badge
-    this.comboBadgeContainer = this.add.container(394, 20).setDepth(22);
-    this.comboBadgeBg = this.add.graphics();
-    this.comboBadgeText = this.add
-      .text(0, 0, 'x1', {
-        fontFamily: FONT_FAMILY,
-        fontSize: '7px',
-        color: PALETTE.hex.woodOutline,
-      })
-      .setOrigin(0.5);
-    this.comboBadgeContainer.add([this.comboBadgeBg, this.comboBadgeText]);
-    this.redrawComboBadge(1);
-
-    // Compact carved-wood Sound & Pause buttons beside the top-right plaque
+    // Compact carved-wood Sound & Pause buttons just to the left of the Score plaque
     this.soundButton = createWoodButton(this, {
-      x: 434,
+      x: 294,
       y: 20,
       width: 28,
       height: 24,
@@ -296,7 +300,7 @@ export class GameScene extends Phaser.Scene {
     });
 
     this.pauseButton = createWoodButton(this, {
-      x: 463,
+      x: 324,
       y: 20,
       width: 24,
       height: 24,
@@ -306,6 +310,33 @@ export class GameScene extends Phaser.Scene {
       depth: 22,
       onClick: () => this.togglePause(),
     });
+
+    // Top-right carved-wood Score plaque
+    createWoodPanel(this, 342, 6, 132, 28, {
+      fillColor: PALETTE.parchment,
+    }).setDepth(20);
+
+    this.scoreText = this.add
+      .text(356, 20, '00000', {
+        fontFamily: FONT_FAMILY,
+        fontSize: '10px',
+        color: PALETTE.hex.woodOutline,
+      })
+      .setOrigin(0, 0.5)
+      .setDepth(21);
+
+    // Golden Starburst Combo Badge popping off the bottom-right corner of the Score plaque
+    this.comboBadgeContainer = this.add.container(466, 34).setDepth(24);
+    this.comboBadgeBg = this.add.graphics();
+    this.comboBadgeText = this.add
+      .text(0, 0, 'x1', {
+        fontFamily: FONT_FAMILY,
+        fontSize: '7px',
+        color: PALETTE.hex.woodOutline,
+      })
+      .setOrigin(0.5);
+    this.comboBadgeContainer.add([this.comboBadgeBg, this.comboBadgeText]);
+    this.redrawComboBadge(1);
 
     // Dash cooldown bar under the player
     this.dashBarBg = this.add.graphics().setDepth(18);
@@ -329,6 +360,132 @@ export class GameScene extends Phaser.Scene {
       typeof window.matchMedia === 'function' &&
       window.matchMedia('(pointer: coarse)').matches;
     this.dashButton.container.setVisible(isCoarsePointer);
+
+    if (isCoarsePointer) {
+      this.showMobileControlHint();
+    }
+  }
+
+  private showMobileControlHint(): void {
+    if (this.mobileHintText) {
+      return;
+    }
+    this.mobileHintText = this.add
+      .text(10, 258, 'DRAG TO MOVE  |  TAP DASH', {
+        fontFamily: FONT_FAMILY,
+        fontSize: '6px',
+        color: PALETTE.hex.parchment,
+        stroke: PALETTE.hex.woodOutline,
+        strokeThickness: 2,
+      })
+      .setOrigin(0, 0.5)
+      .setAlpha(0.85)
+      .setDepth(28);
+
+    this.time.delayedCall(6000, () => {
+      if (!this.mobileHintText?.active) return;
+      this.tweens.add({
+        targets: this.mobileHintText,
+        alpha: 0,
+        duration: 450,
+        onComplete: () => {
+          this.mobileHintText?.destroy();
+          this.mobileHintText = undefined;
+        },
+      });
+    });
+  }
+
+  private setupPasarFairyLights(): void {
+    PASAR_FAIRY_LIGHTS.forEach(([lx, ly], idx) => {
+      const glow = this.add
+        .circle(lx, ly, idx % 3 === 0 ? 3.5 : 2.5, 0xffe066, 0.2)
+        .setDepth(3);
+      this.tweens.add({
+        targets: glow,
+        alpha: { from: 0.16, to: 0.68 },
+        scale: { from: 0.85, to: 1.25 },
+        duration: 750 + (idx % 5) * 180,
+        delay: (idx * 90) % 700,
+        yoyo: true,
+        repeat: -1,
+        ease: 'Sine.easeInOut',
+      });
+    });
+  }
+
+  private setupUnlockToast(): void {
+    this.unlockToastContainer = this.add.container(NATIVE_WIDTH / 2, 50).setDepth(34);
+    const panel = createWoodPanel(this, -124, -14, 248, 28, {
+      fillColor: PALETTE.pandanGreen,
+      rivets: true,
+    });
+    const text = this.add
+      .text(0, 0, 'PASAR MALAM UNLOCKED!', {
+        fontFamily: FONT_FAMILY,
+        fontSize: '8px',
+        color: PALETTE.hex.goldAccent,
+        stroke: PALETTE.hex.woodOutline,
+        strokeThickness: 3,
+      })
+      .setOrigin(0.5);
+
+    this.unlockToastContainer.add([panel, text]);
+    this.unlockToastContainer.setVisible(false);
+    this.unlockToastContainer.setAlpha(0);
+  }
+
+  private checkPasarMalamUnlock(): void {
+    if (this.mode !== 'mamak' || this.unlockedPasarMalamThisRun) {
+      return;
+    }
+    if (storageSystem.isPasarMalamUnlocked()) {
+      return;
+    }
+    if (!shouldUnlockPasarMalam(this.scoreSystem.score, this.elapsedMs / 1000)) {
+      return;
+    }
+
+    storageSystem.unlockPasarMalam();
+    this.unlockedPasarMalamThisRun = true;
+    audioSystem.playUnlock();
+    this.showPasarMalamUnlockToast();
+  }
+
+  private showPasarMalamUnlockToast(): void {
+    const toastY = this.bossVisualActive ? 84 : 50;
+    this.tweens.killTweensOf(this.unlockToastContainer);
+    this.unlockToastContainer.setVisible(true);
+    this.unlockToastContainer.setAlpha(1);
+    this.unlockToastContainer.setY(toastY - 12);
+    this.unlockToastContainer.setScale(0.84);
+
+    this.tweens.add({
+      targets: this.unlockToastContainer,
+      y: toastY,
+      scale: 1,
+      duration: 220,
+      ease: 'Back.easeOut',
+    });
+
+    // Golden sparkle celebration bursts flanking the toast
+    this.spawnBurst(NATIVE_WIDTH / 2 - 110, toastY, PALETTE.goldAccent, 7);
+    this.spawnBurst(NATIVE_WIDTH / 2 + 110, toastY, PALETTE.goldAccent, 7);
+    this.spawnBurst(NATIVE_WIDTH / 2, toastY - 10, 0xfff6d6, 6);
+
+    this.time.delayedCall(3200, () => {
+      if (!this.unlockToastContainer.active) return;
+      this.tweens.add({
+        targets: this.unlockToastContainer,
+        alpha: 0,
+        y: toastY - 10,
+        duration: 280,
+        ease: 'Quad.easeIn',
+        onComplete: () => {
+          this.unlockToastContainer.setVisible(false);
+        },
+      });
+    });
   }
 
   private setupBossBanner(): void {
@@ -481,6 +638,7 @@ export class GameScene extends Phaser.Scene {
         audioSystem.unlock();
         if (pointer.wasTouch) {
           this.dashButton.container.setVisible(true);
+          this.showMobileControlHint();
         }
         if (this.isPaused || currentlyOver.length > 0) {
           return;
@@ -555,13 +713,14 @@ export class GameScene extends Phaser.Scene {
       this.spawnBossThrow(plan, elapsedSec);
     }
 
-    // Furious steam puffs while Boss is enraged
-    if (this.bossSystem.isActive && Math.random() < 0.24) {
+    // Furious steam puffs while Boss is enraged (telegraph, barrage, and banner dismissal)
+    if (this.bossVisualActive && Math.random() < 0.26) {
       this.spawnChefSteamPuff();
     }
   }
 
   private onBossTelegraphStart(): void {
+    this.bossVisualActive = true;
     audioSystem.playBossWarning();
     audioSystem.setBossTempo(true);
     this.cameras.main.shake(220, 0.005);
@@ -581,7 +740,7 @@ export class GameScene extends Phaser.Scene {
       duration: 180,
       ease: 'Back.easeOut',
       onComplete: () => {
-        if (this.bossSystem.isActive) {
+        if (this.bossVisualActive) {
           this.tweens.add({
             targets: this.bossBannerContainer,
             scale: 1.04,
@@ -597,19 +756,22 @@ export class GameScene extends Phaser.Scene {
 
   private onBossBarrageEnd(): void {
     audioSystem.setBossTempo(false);
-    this.chef.clearTint();
-    this.chef.play('chef-walk');
     this.nextThrowAtMs = this.elapsedMs + 700;
 
+    // Keep chef enraged (Frame 3 + steam + shake) until the warning banner finishes dismissing
     this.tweens.killTweensOf(this.bossBannerContainer);
     this.tweens.add({
       targets: this.bossBannerContainer,
       alpha: 0,
       y: 42,
+      delay: 360,
       duration: 220,
       ease: 'Quad.easeIn',
       onComplete: () => {
         this.bossBannerContainer.setVisible(false);
+        this.bossVisualActive = false;
+        this.chef.clearTint();
+        this.chef.play('chef-walk');
       },
     });
   }
@@ -622,16 +784,17 @@ export class GameScene extends Phaser.Scene {
       return;
     }
 
+    const foods = getFoodsForMode(this.mode);
     const def: FoodDefinition = plan.isBomb
-      ? MAMAK_HAZARD
-      : MAMAK_FOODS[Phaser.Math.Between(0, MAMAK_FOODS.length - 1)];
+      ? getHazardForMode(this.mode)
+      : foods[Phaser.Math.Between(0, foods.length - 1)];
 
     this.spawnParabolicItem(def, elapsedSec, plan.targetX, 1.08);
   }
 
   private updateChef(dt: number): void {
     const elapsedSec = this.elapsedMs / 1000;
-    const isBossActive = this.bossSystem.isActive;
+    const isBossActive = this.bossVisualActive;
     const chefSpeed = isBossActive ? 95 : 62 + Math.min(48, elapsedSec * 0.45);
     this.chefBaseX += this.chefDir * chefSpeed * (dt / 1000);
 
@@ -784,13 +947,16 @@ export class GameScene extends Phaser.Scene {
   }
 
   private spawnNormalItem(elapsedSec: number): void {
-    this.chef.play('chef-throw');
-    this.chefThrowAnimUntil = this.elapsedMs + 220;
+    if (!this.bossVisualActive) {
+      this.chef.play('chef-throw');
+      this.chefThrowAnimUntil = this.elapsedMs + 220;
+    }
 
     const isBomb = Math.random() < getBombChance(elapsedSec, this.mode);
+    const foods = getFoodsForMode(this.mode);
     const def: FoodDefinition = isBomb
-      ? MAMAK_HAZARD
-      : MAMAK_FOODS[Phaser.Math.Between(0, MAMAK_FOODS.length - 1)];
+      ? getHazardForMode(this.mode)
+      : foods[Phaser.Math.Between(0, foods.length - 1)];
 
     const spread = getHorizontalSpread(elapsedSec, this.mode);
     const targetX = Phaser.Math.Clamp(
@@ -810,7 +976,7 @@ export class GameScene extends Phaser.Scene {
   ): void {
     const sprite = this.itemsGroup.create(
       Math.round(this.chef.x),
-      THROW_ORIGIN_Y,
+      this.throwOriginY,
       def.key,
     ) as Phaser.Physics.Arcade.Sprite;
 
@@ -822,7 +988,7 @@ export class GameScene extends Phaser.Scene {
     const gravityY = getGravityY(elapsedSec, this.mode) * (def.gravityScale ?? 1) * speedScale;
     const launchSpeed = getLaunchSpeed(elapsedSec, this.mode) * speedScale;
     const vy = -launchSpeed * Phaser.Math.FloatBetween(0.55, 0.85);
-    const dy = PLAYER_Y - THROW_ORIGIN_Y;
+    const dy = PLAYER_Y - this.throwOriginY;
     const disc = vy * vy + 2 * gravityY * dy;
     const flightTime = (-vy + Math.sqrt(Math.max(1, disc))) / gravityY;
     const vx = (targetX - this.chef.x) / Math.max(0.35, flightTime);
@@ -839,7 +1005,7 @@ export class GameScene extends Phaser.Scene {
   }
 
   private spawnTehTarik(originX: number): void {
-    if (!this.bossSystem.isActive) {
+    if (!this.bossVisualActive) {
       this.chef.play('chef-throw');
       this.chefThrowAnimUntil = this.elapsedMs + 240;
     }
@@ -854,12 +1020,12 @@ export class GameScene extends Phaser.Scene {
     );
 
     const glow = this.add
-      .circle(Math.round(startX), THROW_ORIGIN_Y, 15, PALETTE.goldAccent, 0.34)
+      .circle(Math.round(startX), this.throwOriginY, 15, PALETTE.goldAccent, 0.34)
       .setDepth(8);
 
     const sprite = this.itemsGroup.create(
       Math.round(startX),
-      THROW_ORIGIN_Y,
+      this.throwOriginY,
       TEH_TARIK_DEF.key,
     ) as Phaser.Physics.Arcade.Sprite;
 
@@ -931,16 +1097,27 @@ export class GameScene extends Phaser.Scene {
         item.angle += data.spinSpeed * dtSec;
       }
 
-      // Hazard spark flicker
-      if (data.def.kind === 'hazard' && Math.random() < 0.34) {
+      // Hazard spark flicker (extra lively bright red/gold sparks for Pasar Malam Mercun)
+      const isMercun = data.def.key === 'mercun';
+      if (data.def.kind === 'hazard' && Math.random() < (isMercun ? 0.52 : 0.34)) {
+        const sparkTint = isMercun
+          ? Math.random() < 0.35
+            ? 0xfff4c2
+            : Math.random() < 0.55
+              ? PALETTE.goldAccent
+              : PALETTE.chiliRed
+          : Math.random() < 0.5
+            ? PALETTE.goldAccent
+            : PALETTE.chiliRed;
         const spark = this.add
-          .image(item.x + Phaser.Math.Between(-4, 4), item.y - 10, 'px')
-          .setTint(Math.random() < 0.5 ? PALETTE.goldAccent : PALETTE.chiliRed)
-          .setScale(1.3)
+          .image(item.x + Phaser.Math.Between(-5, 5), item.y - 10, 'px')
+          .setTint(sparkTint)
+          .setScale(isMercun ? 1.5 : 1.3)
           .setDepth(9);
         this.tweens.add({
           targets: spark,
-          y: spark.y - 8,
+          x: spark.x + Phaser.Math.Between(-5, 5),
+          y: spark.y - 9,
           alpha: 0,
           duration: 180,
           onComplete: () => spark.destroy(),
@@ -1028,6 +1205,7 @@ export class GameScene extends Phaser.Scene {
     }
 
     this.syncHud(result.combo > 0, tieredUp);
+    this.checkPasarMalamUnlock();
   }
 
   private handleFoodMiss(item: Phaser.Physics.Arcade.Sprite, data: FallingItemData): void {
@@ -1078,9 +1256,10 @@ export class GameScene extends Phaser.Scene {
     const score = this.scoreSystem.score;
     const { bestScore, isNewBest } = storageSystem.recordScore(this.mode, score);
 
-    let newlyUnlockedPasarMalam = false;
-    if (this.mode === 'mamak' && shouldUnlockPasarMalam(score, elapsedSeconds)) {
+    let newlyUnlockedPasarMalam = this.unlockedPasarMalamThisRun;
+    if (this.mode === 'mamak' && !newlyUnlockedPasarMalam && shouldUnlockPasarMalam(score, elapsedSeconds)) {
       newlyUnlockedPasarMalam = storageSystem.unlockPasarMalam();
+      this.unlockedPasarMalamThisRun = newlyUnlockedPasarMalam;
     }
 
     const summary: RunSummary = {
@@ -1106,11 +1285,10 @@ export class GameScene extends Phaser.Scene {
         ? PALETTE.chiliRed
         : mult >= 3
           ? 0xff9224
-          : mult >= 2
-            ? PALETTE.goldAccent
-            : PALETTE.parchmentShade;
+          : PALETTE.goldAccent;
 
-    drawStarburstBadge(this.comboBadgeBg, 0, 0, 12, fillColor, PALETTE.woodOutline);
+    const accentRing = mult >= 5 ? PALETTE.goldAccent : PALETTE.chiliRed;
+    drawStarburstBadge(this.comboBadgeBg, 0, 0, 12, fillColor, PALETTE.woodOutline, accentRing);
     this.comboBadgeText.setText(`x${mult}`);
     this.comboBadgeText.setColor(
       mult >= 5 ? PALETTE.hex.goldAccent : PALETTE.hex.woodOutline,
@@ -1174,7 +1352,7 @@ export class GameScene extends Phaser.Scene {
     const puff = this.add
       .image(
         this.chef.x + Phaser.Math.Between(-16, 16),
-        CHEF_Y - 26 + Phaser.Math.Between(-4, 4),
+        this.chefY - 26 + Phaser.Math.Between(-4, 4),
         'px',
       )
       .setTint(0xffffff)
@@ -1274,6 +1452,7 @@ export class GameScene extends Phaser.Scene {
       paused: this.isPaused,
       bossState: this.bossSystem.state,
       muted: audioSystem.isMuted(),
+      pasarMalamUnlocked: storageSystem.isPasarMalamUnlocked(),
     });
   }
 }

@@ -3,6 +3,7 @@ import { audioSystem } from '../systems/AudioSystem';
 import {
   FONT_FAMILY,
   formatTimeMMSS,
+  type GameMode,
   NATIVE_HEIGHT,
   NATIVE_WIDTH,
   PALETTE,
@@ -56,10 +57,12 @@ export class GameOverScene extends Phaser.Scene {
       paused: false,
       bossState: 'idle',
       muted: audioSystem.isMuted(),
+      pasarMalamUnlocked: this.summary.pasarMalamUnlocked,
     });
 
-    // Background + warm dark espresso scrim
-    this.add.image(0, 0, 'bg-mamak-day').setOrigin(0, 0);
+    // Mode-matching background + warm dark espresso scrim
+    const bgKey = this.summary.mode === 'pasar-malam' ? 'bg-pasar-malam' : 'bg-mamak-day';
+    this.add.image(0, 0, bgKey).setOrigin(0, 0);
     const scrim = this.add.graphics();
     scrim.fillStyle(PALETTE.woodOutline, 0.65);
     scrim.fillRect(0, 0, NATIVE_WIDTH, NATIVE_HEIGHT);
@@ -83,10 +86,11 @@ export class GameOverScene extends Phaser.Scene {
     });
 
     // Centered Stardew carved-wood & parchment plaque
-    const panelX = 96;
-    const panelY = 24;
-    const panelW = 288;
-    const panelH = 222;
+    const showUnlockBanner = this.summary.newlyUnlockedPasarMalam;
+    const panelX = 86;
+    const panelY = showUnlockBanner ? 14 : 20;
+    const panelW = 308;
+    const panelH = showUnlockBanner ? 242 : 228;
 
     createWoodPanel(this, panelX, panelY, panelW, panelH, {
       fillColor: PALETTE.parchment,
@@ -94,15 +98,15 @@ export class GameOverScene extends Phaser.Scene {
     }).setDepth(10);
 
     // Header wooden ribbon
-    createWoodPanel(this, panelX + 24, panelY + 12, panelW - 48, 32, {
+    createWoodPanel(this, panelX + 24, panelY + 10, panelW - 48, 30, {
       fillColor: PALETTE.woodDark,
       rivets: true,
     }).setDepth(11);
 
     this.add
-      .text(NATIVE_WIDTH / 2, panelY + 28, 'GAME OVER', {
+      .text(NATIVE_WIDTH / 2, panelY + 25, 'GAME OVER', {
         fontFamily: FONT_FAMILY,
-        fontSize: '14px',
+        fontSize: '13px',
         color: PALETTE.hex.chiliRed,
         stroke: PALETTE.hex.woodOutline,
         strokeThickness: 4,
@@ -110,12 +114,25 @@ export class GameOverScene extends Phaser.Scene {
       .setOrigin(0.5)
       .setDepth(12);
 
+    // Active Mode label under header
+    const modeTitle = this.summary.mode === 'pasar-malam' ? 'PASAR MALAM' : 'MAMAK STALL';
+    this.add
+      .text(NATIVE_WIDTH / 2, panelY + 49, modeTitle, {
+        fontFamily: FONT_FAMILY,
+        fontSize: '7px',
+        color: this.summary.mode === 'pasar-malam' ? '#3B3175' : PALETTE.hex.woodMid,
+      })
+      .setOrigin(0.5)
+      .setDepth(12);
+
     // Recessed parchment stats ledger
+    const ledgerY = panelY + 58;
+    const ledgerH = 88;
     const ledgerG = this.add.graphics().setDepth(11);
     ledgerG.fillStyle(PALETTE.parchmentShade, 1);
-    ledgerG.fillRect(panelX + 18, panelY + 54, panelW - 36, 98);
+    ledgerG.fillRect(panelX + 18, ledgerY, panelW - 36, ledgerH);
     ledgerG.lineStyle(1, PALETTE.woodMid, 0.75);
-    ledgerG.strokeRect(panelX + 18, panelY + 54, panelW - 36, 98);
+    ledgerG.strokeRect(panelX + 18, ledgerY, panelW - 36, ledgerH);
 
     const rows: Array<{ label: string; value: string; accent?: string }> = [
       { label: 'SCORE', value: `${this.summary.score}` },
@@ -129,7 +146,7 @@ export class GameOverScene extends Phaser.Scene {
     ];
 
     rows.forEach((row, idx) => {
-      const rowY = panelY + 68 + idx * 22;
+      const rowY = ledgerY + 13 + idx * 20;
       this.add
         .text(panelX + 28, rowY, row.label, {
           fontFamily: FONT_FAMILY,
@@ -151,9 +168,9 @@ export class GameOverScene extends Phaser.Scene {
 
     // Golden starburst badge if player achieved a NEW BEST score
     if (this.summary.isNewBest) {
-      const badgeContainer = this.add.container(panelX + panelW - 14, panelY + 46).setDepth(15);
+      const badgeContainer = this.add.container(panelX + panelW - 14, panelY + 40).setDepth(15);
       const badgeG = this.add.graphics();
-      drawStarburstBadge(badgeG, 0, 0, 16, PALETTE.goldAccent, PALETTE.woodOutline);
+      drawStarburstBadge(badgeG, 0, 0, 16, PALETTE.goldAccent, PALETTE.woodOutline, PALETTE.chiliRed);
       const badgeTxt = this.add
         .text(0, 0, 'NEW!', {
           fontFamily: FONT_FAMILY,
@@ -172,42 +189,96 @@ export class GameOverScene extends Phaser.Scene {
       });
     }
 
-    // Action buttons: PLAY AGAIN & TITLE
-    createWoodButton(this, {
-      x: NATIVE_WIDTH / 2 - 58,
-      y: panelY + 184,
-      width: 124,
-      height: 32,
-      label: 'PLAY AGAIN',
-      fontSize: 8,
-      variant: 'pandan',
-      depth: 12,
-      onClick: () => this.restartRun(),
-    });
+    if (showUnlockBanner) {
+      // Pandan-green Pasar Malam unlock badge + quick TRY PASAR MALAM! button
+      createWoodPanel(this, panelX + 20, panelY + 152, panelW - 40, 22, {
+        fillColor: PALETTE.pandanGreen,
+      }).setDepth(11);
 
-    createWoodButton(this, {
-      x: NATIVE_WIDTH / 2 + 66,
-      y: panelY + 184,
-      width: 100,
-      height: 32,
-      label: 'TITLE',
-      fontSize: 8,
-      variant: 'wood',
-      depth: 12,
-      onClick: () => this.goToTitle(),
-    });
+      this.add
+        .text(NATIVE_WIDTH / 2, panelY + 163, 'PASAR MALAM UNLOCKED!', {
+          fontFamily: FONT_FAMILY,
+          fontSize: '7px',
+          color: PALETTE.hex.goldAccent,
+          stroke: PALETTE.hex.woodOutline,
+          strokeThickness: 3,
+        })
+        .setOrigin(0.5)
+        .setDepth(12);
+
+      createWoodButton(this, {
+        x: NATIVE_WIDTH / 2,
+        y: panelY + 190,
+        width: 192,
+        height: 24,
+        label: 'TRY PASAR MALAM!',
+        fontSize: 7,
+        variant: 'pasar',
+        depth: 12,
+        onClick: () => this.startMode('pasar-malam'),
+      });
+
+      createWoodButton(this, {
+        x: NATIVE_WIDTH / 2 - 62,
+        y: panelY + 220,
+        width: 120,
+        height: 24,
+        label: 'PLAY AGAIN',
+        fontSize: 7,
+        variant: 'pandan',
+        depth: 12,
+        onClick: () => this.startMode(this.summary.mode),
+      });
+
+      createWoodButton(this, {
+        x: NATIVE_WIDTH / 2 + 66,
+        y: panelY + 220,
+        width: 96,
+        height: 24,
+        label: 'TITLE',
+        fontSize: 7,
+        variant: 'wood',
+        depth: 12,
+        onClick: () => this.goToTitle(),
+      });
+    } else {
+      // Standard action buttons: PLAY AGAIN & TITLE
+      createWoodButton(this, {
+        x: NATIVE_WIDTH / 2 - 58,
+        y: panelY + 186,
+        width: 126,
+        height: 32,
+        label: 'PLAY AGAIN',
+        fontSize: 8,
+        variant: 'pandan',
+        depth: 12,
+        onClick: () => this.startMode(this.summary.mode),
+      });
+
+      createWoodButton(this, {
+        x: NATIVE_WIDTH / 2 + 66,
+        y: panelY + 186,
+        width: 100,
+        height: 32,
+        label: 'TITLE',
+        fontSize: 8,
+        variant: 'wood',
+        depth: 12,
+        onClick: () => this.goToTitle(),
+      });
+    }
 
     // Keyboard shortcuts
-    this.input.keyboard?.on('keydown-ENTER', () => this.restartRun());
-    this.input.keyboard?.on('keydown-SPACE', () => this.restartRun());
+    this.input.keyboard?.on('keydown-ENTER', () => this.startMode(this.summary.mode));
+    this.input.keyboard?.on('keydown-SPACE', () => this.startMode(this.summary.mode));
     this.input.keyboard?.on('keydown-ESC', () => this.goToTitle());
   }
 
-  private restartRun(): void {
+  private startMode(mode: GameMode): void {
     if (this.transitioning) return;
     this.transitioning = true;
     audioSystem.unlock();
-    this.scene.start('GameScene', { mode: this.summary.mode });
+    this.scene.start('GameScene', { mode });
   }
 
   private goToTitle(): void {
