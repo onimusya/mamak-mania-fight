@@ -12,3 +12,14 @@ Chronological record of completed tasks, subagent owners, critic verdicts, and c
   - Created `AGENTS.md`, `docs/SPEC.md`, `docs/DESIGN.md`, `docs/HANDOFFS.md`, `docs/progress.html`, and `docs/tasks/{pending,in-progress,testing,done,failed}/`.
   - Populated initial task backlog in `docs/tasks/pending/`.
 - **Next:** Generate pixel-art reference screens, backgrounds, UI kit, and sprite sheets in `assets/`.
+
+---
+
+## 2026-11-29 — Task 001: Pixel-Art Reference Screens & Sprite Assets
+- **Owner:** Reference Screen Pixel Artist, Background Pixel Artist, Sprite Sheet Pixel Artist (`image-generator`) + Asset Processing Script (`scripts/process-assets.ps1`)
+- **Status:** Done
+- **Summary:**
+  - Generated 3 cohesive 16-bit Stardew × Malaysian Mamak reference screens (`assets/references/ref-title-screen.jpg`, `ref-gameplay-mamak.jpg`, `ref-gameplay-pasarmalam.jpg`).
+  - Generated and resized clean 16:9 game backgrounds (`public/assets/backgrounds/bg-mamak-day.png`, `bg-pasar-malam.png` at `480×270`).
+  - Generated and border-flood-fill chroma-keyed transparent PNG sprite sheets (`chef-sheet.png` 4× `48×64`, `customer-sheet.png` 4× `48×56`, `items-sheet.png` 4×3 `28×28` + 12 individual item PNGs) preserving Cendol interior pink syrup.
+- **Next:** Phase 1 Foundation (`task-20261128-002.md`) — scaffold Phaser 3 + TypeScript + Vite + Vitest, core systems, and playable arcade loop.

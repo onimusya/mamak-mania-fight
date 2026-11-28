@@ -101,7 +101,7 @@
         <div>Phaser 3 + TypeScript + Vite • Stardew × Malaysian Mamak Pixel Arcade</div>
       </div>
       <div>
-        <span class="badge badge-active">Phase 0: Setup & Assets</span>
+        <span class="badge badge-active">Phase 1: Foundation (In Progress)</span>
       </div>
     </header>
 
@@ -109,17 +109,17 @@
       <div class="card">
         <h2>Build &amp; Test Status</h2>
         <ul>
-          <li><strong>Latest Build:</strong> Pending Phase 1 scaffold</li>
-          <li><strong>Unit Tests (Vitest):</strong> Pending</li>
-          <li><strong>Live Critic Verification:</strong> Pending</li>
-          <li><strong>Last Updated:</strong> 2026-11-28</li>
+          <li><strong>Latest Build:</strong> Phase 1 scaffolding starting</li>
+          <li><strong>Unit Tests (Vitest):</strong> Pending Phase 1</li>
+          <li><strong>Live Critic Verification:</strong> Asset review passed (crisp 16-bit sprites &amp; backgrounds)</li>
+          <li><strong>Last Updated:</strong> 2026-11-29</li>
         </ul>
       </div>
       <div class="card">
         <h2>Active Blockers &amp; Next Gaps</h2>
         <ul>
           <li><strong>Blockers:</strong> None</li>
-          <li><strong>Next Up:</strong> Generate complete pixel-art reference screens, backgrounds, UI kit, and sprite sheets in <code>assets/</code> before coding.</li>
+          <li><strong>Next Up:</strong> Scaffold Phaser 3 + Vite + TS + Vitest and deliver playable Phase 1 Foundation loop for Critic review.</li>
         </ul>
       </div>
     </div>
@@ -131,8 +131,8 @@
           <tr><th>Task</th><th>Phase</th><th>Status</th><th>Critic Verdict</th></tr>
         </thead>
         <tbody>
-          <tr><td>001 — Pixel-Art References &amp; Sprite Assets</td><td>Pre-Dev</td><td><span class="badge badge-pending">Pending</span></td><td>—</td></tr>
-          <tr><td>002 — Foundation: Scaffold, Core Engine &amp; Playable Loop</td><td>Phase 1</td><td><span class="badge badge-pending">Pending</span></td><td>—</td></tr>
+          <tr><td>001 — Pixel-Art References &amp; Sprite Assets</td><td>Pre-Dev</td><td><span class="badge badge-pass">Done</span></td><td>Approved (transparent sheets &amp; refs verified)</td></tr>
+          <tr><td>002 — Foundation: Scaffold, Core Engine &amp; Playable Loop</td><td>Phase 1</td><td><span class="badge badge-active">In Progress</span></td><td>Pending</td></tr>
           <tr><td>003 — Experience: Stardew-Malaysian UI, Teh Tarik, Angry Chef &amp; Audio</td><td>Phase 2</td><td><span class="badge badge-pending">Pending</span></td><td>—</td></tr>
           <tr><td>004 — Enhancement: Pasar Malam Mode, Unlock Persistence &amp; Final QA</td><td>Phase 3</td><td><span class="badge badge-pending">Pending</span></td><td>—</td></tr>
         </tbody>
@@ -142,7 +142,14 @@
     <div class="card">
       <h2>Evolving Screenshots &amp; Visual Evidence</h2>
       <p>Reference art and live desktop/mobile build captures will appear here as each phase completes.</p>
-      <div class="gallery" id="gallery"></div>
+      <div class="gallery" id="gallery">
+        <figure class="shot"><img src="../assets/references/ref-title-screen.jpg" alt="Title Reference" /><figcaption>Ref: Title Screen (Stardew × Mamak)</figcaption></figure>
+        <figure class="shot"><img src="../assets/references/ref-gameplay-mamak.jpg" alt="Mamak Gameplay Reference" /><figcaption>Ref: Daytime Mamak Stall Gameplay</figcaption></figure>
+        <figure class="shot"><img src="../assets/references/ref-gameplay-pasarmalam.jpg" alt="Pasar Malam Reference" /><figcaption>Ref: Pasar Malam Night Market</figcaption></figure>
+        <figure class="shot"><img src="../public/assets/sprites/chef-sheet.png" alt="Chef Sprite Sheet" /><figcaption>Processed: Mamak Chef 4-Frame Sheet</figcaption></figure>
+        <figure class="shot"><img src="../public/assets/sprites/customer-sheet.png" alt="Customer Sprite Sheet" /><figcaption>Processed: Customer 4-Frame Sheet</figcaption></figure>
+        <figure class="shot"><img src="../public/assets/sprites/items-sheet.png" alt="Items Sprite Sheet" /><figcaption>Processed: 12 Malaysian Food &amp; Hazard Sprites</figcaption></figure>
+      </div>
     </div>
   </div>
 </body>
