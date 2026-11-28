@@ -1,0 +1,161 @@
+import Phaser from 'phaser';
+import { FONT_FAMILY, NATIVE_HEIGHT, NATIVE_WIDTH, PALETTE, setDebugState } from '../types/game';
+
+const ITEM_SPRITES = [
+  'roti-canai',
+  'nasi-lemak',
+  'satay',
+  'karipap',
+  'teh-tarik',
+  'bomb',
+  'ramly-burger',
+  'apam-balik',
+  'cendol',
+  'keropok-lekor',
+  'mercun',
+  'heart',
+] as const;
+
+export class BootScene extends Phaser.Scene {
+  constructor() {
+    super('BootScene');
+  }
+
+  preload(): void {
+    setDebugState({ scene: 'BootScene' });
+
+    const cx = Math.floor(NATIVE_WIDTH / 2);
+    const cy = Math.floor(NATIVE_HEIGHT / 2);
+
+    this.add
+      .text(cx, cy - 16, 'MAMAK MANIA', {
+        fontFamily: FONT_FAMILY,
+        fontSize: '14px',
+        color: PALETTE.hex.goldAccent,
+        stroke: PALETTE.hex.woodOutline,
+        strokeThickness: 4,
+      })
+      .setOrigin(0.5);
+
+    const barBg = this.add.graphics();
+    barBg.fillStyle(PALETTE.woodDark, 1);
+    barBg.fillRect(cx - 80, cy + 4, 160, 12);
+
+    const barFill = this.add.graphics();
+    this.load.on('progress', (value: number) => {
+      barFill.clear();
+      barFill.fillStyle(PALETTE.goldAccent, 1);
+      barFill.fillRect(cx - 78, cy + 6, Math.round(156 * value), 8);
+    });
+
+    // Backgrounds (480x270)
+    this.load.image('bg-mamak-day', 'assets/backgrounds/bg-mamak-day.png');
+    this.load.image('bg-pasar-malam', 'assets/backgrounds/bg-pasar-malam.png');
+
+    // Character spritesheets
+    this.load.spritesheet('chef', 'assets/sprites/chef-sheet.png', {
+      frameWidth: 48,
+      frameHeight: 64,
+    });
+    this.load.spritesheet('customer', 'assets/sprites/customer-sheet.png', {
+      frameWidth: 48,
+      frameHeight: 56,
+    });
+
+    // Individual 28x28 food, hazard, and HUD sprites
+    for (const key of ITEM_SPRITES) {
+      this.load.image(key, `assets/sprites/${key}.png`);
+    }
+  }
+
+  create(): void {
+    this.createPixelParticleTexture();
+    this.createAnimations();
+    this.scene.start('TitleScene');
+  }
+
+  private createPixelParticleTexture(): void {
+    if (this.textures.exists('px')) {
+      return;
+    }
+    const g = this.make.graphics({ x: 0, y: 0 });
+    g.fillStyle(0xffffff, 1);
+    g.fillRect(0, 0, 2, 2);
+    g.generateTexture('px', 2, 2);
+    g.destroy();
+  }
+
+  private createAnimations(): void {
+    if (!this.anims.exists('chef-idle')) {
+      this.anims.create({
+        key: 'chef-idle',
+        frames: [{ key: 'chef', frame: 0 }],
+        frameRate: 4,
+        repeat: -1,
+      });
+    }
+    if (!this.anims.exists('chef-walk')) {
+      this.anims.create({
+        key: 'chef-walk',
+        frames: [
+          { key: 'chef', frame: 0 },
+          { key: 'chef', frame: 1 },
+        ],
+        frameRate: 6,
+        repeat: -1,
+      });
+    }
+    if (!this.anims.exists('chef-throw')) {
+      this.anims.create({
+        key: 'chef-throw',
+        frames: [{ key: 'chef', frame: 2 }],
+        frameRate: 8,
+        repeat: 0,
+      });
+    }
+    if (!this.anims.exists('chef-angry')) {
+      this.anims.create({
+        key: 'chef-angry',
+        frames: [{ key: 'chef', frame: 3 }],
+        frameRate: 8,
+        repeat: -1,
+      });
+    }
+
+    if (!this.anims.exists('customer-idle')) {
+      this.anims.create({
+        key: 'customer-idle',
+        frames: [{ key: 'customer', frame: 0 }],
+        frameRate: 4,
+        repeat: -1,
+      });
+    }
+    if (!this.anims.exists('customer-run')) {
+      this.anims.create({
+        key: 'customer-run',
+        frames: [
+          { key: 'customer', frame: 0 },
+          { key: 'customer', frame: 1 },
+        ],
+        frameRate: 10,
+        repeat: -1,
+      });
+    }
+    if (!this.anims.exists('customer-dash')) {
+      this.anims.create({
+        key: 'customer-dash',
+        frames: [{ key: 'customer', frame: 2 }],
+        frameRate: 8,
+        repeat: 0,
+      });
+    }
+    if (!this.anims.exists('customer-hurt')) {
+      this.anims.create({
+        key: 'customer-hurt',
+        frames: [{ key: 'customer', frame: 3 }],
+        frameRate: 8,
+        repeat: 0,
+      });
+    }
+  }
+}

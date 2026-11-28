@@ -23,3 +23,16 @@ Chronological record of completed tasks, subagent owners, critic verdicts, and c
   - Generated and resized clean 16:9 game backgrounds (`public/assets/backgrounds/bg-mamak-day.png`, `bg-pasar-malam.png` at `480×270`).
   - Generated and border-flood-fill chroma-keyed transparent PNG sprite sheets (`chef-sheet.png` 4× `48×64`, `customer-sheet.png` 4× `48×56`, `items-sheet.png` 4×3 `28×28` + 12 individual item PNGs) preserving Cendol interior pink syrup.
 - **Next:** Phase 1 Foundation (`task-20261128-002.md`) — scaffold Phaser 3 + TypeScript + Vite + Vitest, core systems, and playable arcade loop.
+
+---
+
+## 2026-11-29 — Task 002: Phase 1 Foundation
+- **Builder:** Phase 1 Foundation Builder (`self`)
+- **Critic:** Phase 1 Harsh Browser Critic (`browser`, fresh context)
+- **Status:** Done (**PASS** after 2 critic fix iterations)
+- **Summary:**
+  - Scaffolded Phaser 3 + TypeScript + Vite + Vitest (`480×270`, `pixelArt: true`, `roundPixels: true`, `Phaser.Scale.FIT`).
+  - Implemented deterministic `ScoreSystem`, `DifficultySystem`, `StorageSystem` with 17/17 Vitest unit tests passing.
+  - Built `BootScene`, `TitleScene`, `GameScene`, `GameOverScene` with Top-counter Chef thrower, Hungry Customer movement + Dash/Slide, food catching, combo-only miss reset, and bomb/3-lives loop.
+  - **Critic Loop Fixes:** Added foreground wooden counter occlusion crop so Chef stands behind counter; switched Phaser to `NO_CENTER` for exact `0px` symmetric mobile centering (`390×844` & `844×390`); gated touch `DASH` button on `(pointer: coarse)` + touch input; cleaned Title Screen flanking icons.
+- **Next:** Phase 2 Experience (`task-20261128-003.md`) — Stardew-Malaysian UI upgrade, Teh Tarik curved bonus, Angry Mamak Chef 5-throw boss event, Pause overlay, and 16-bit procedural Web Audio SFX/BGM.

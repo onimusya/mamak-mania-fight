@@ -1,0 +1,116 @@
+export type GameMode = 'mamak' | 'pasar-malam';
+
+export type ItemKind = 'food' | 'bonus' | 'hazard';
+
+export interface FoodDefinition {
+  key: string;
+  label: string;
+  points: number;
+  kind: ItemKind;
+  bonusCombo: number;
+  gravityScale?: number;
+}
+
+export interface RunSummary {
+  mode: GameMode;
+  score: number;
+  bestScore: number;
+  isNewBest: boolean;
+  maxCombo: number;
+  elapsedSeconds: number;
+  pasarMalamUnlocked: boolean;
+  newlyUnlockedPasarMalam: boolean;
+}
+
+export interface MamakDebugState {
+  scene: string;
+  mode: GameMode;
+  score: number;
+  combo: number;
+  multiplier: number;
+  maxCombo: number;
+  lives: number;
+  elapsedSeconds: number;
+  playerX: number;
+  dashReady: boolean;
+  activeItems: number;
+}
+
+declare global {
+  interface Window {
+    __MAMAK_STATE__?: MamakDebugState;
+  }
+}
+
+export const NATIVE_WIDTH = 480;
+export const NATIVE_HEIGHT = 270;
+
+export const FONT_FAMILY = '"Press Start 2P", monospace';
+
+export const PALETTE = {
+  woodOutline: 0x2b1810,
+  woodDark: 0x5c321c,
+  woodMid: 0x8f563b,
+  woodLight: 0xc78a56,
+  parchment: 0xf6e7c8,
+  parchmentShade: 0xe4cca0,
+  goldAccent: 0xf4b41b,
+  chiliRed: 0xd93829,
+  pandanGreen: 0x4e9f3d,
+  pandanDark: 0x357229,
+  pandanLight: 0x73c45f,
+  hex: {
+    woodOutline: '#2B1810',
+    woodDark: '#5C321C',
+    woodMid: '#8F563B',
+    woodLight: '#C78A56',
+    parchment: '#F6E7C8',
+    parchmentShade: '#E4CCA0',
+    goldAccent: '#F4B41B',
+    chiliRed: '#D93829',
+    pandanGreen: '#4E9F3D',
+  },
+} as const;
+
+export const MAMAK_FOODS: readonly FoodDefinition[] = [
+  { key: 'roti-canai', label: 'Roti Canai', points: 20, kind: 'food', bonusCombo: 0, gravityScale: 0.92 },
+  { key: 'nasi-lemak', label: 'Nasi Lemak', points: 30, kind: 'food', bonusCombo: 0, gravityScale: 1.0 },
+  { key: 'satay', label: 'Satay', points: 40, kind: 'food', bonusCombo: 0, gravityScale: 1.12 },
+  { key: 'karipap', label: 'Karipap', points: 25, kind: 'food', bonusCombo: 0, gravityScale: 1.0 },
+];
+
+export const MAMAK_HAZARD: FoodDefinition = {
+  key: 'bomb',
+  label: 'Mamak Bomb',
+  points: 0,
+  kind: 'hazard',
+  bonusCombo: 0,
+  gravityScale: 1.04,
+};
+
+export function formatTimeMMSS(totalSeconds: number): string {
+  const safe = Math.max(0, Math.floor(totalSeconds));
+  const mins = Math.floor(safe / 60);
+  const secs = safe % 60;
+  return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+}
+
+export function setDebugState(partial: Partial<MamakDebugState>): void {
+  if (typeof window === 'undefined') {
+    return;
+  }
+  const prev: MamakDebugState = window.__MAMAK_STATE__ ?? {
+    scene: 'BootScene',
+    mode: 'mamak',
+    score: 0,
+    combo: 0,
+    multiplier: 1,
+    maxCombo: 0,
+    lives: 3,
+    elapsedSeconds: 0,
+    playerX: 240,
+    dashReady: true,
+    activeItems: 0,
+  };
+  window.__MAMAK_STATE__ = { ...prev, ...partial };
+}
