@@ -357,4 +357,17 @@ if (Test-Path "$root\assets\sprites\uncle-sheet-raw.jpg") {
     Copy-Item "$root\public\assets\sprites\uncle-sheet.png" "$root\assets\sprites\uncle-sheet.png" -Force
 }
 
+if (Test-Path "$root\assets\sprites\durian-raw.jpg") {
+    Write-Host "Processing durian (1x1 @ 30x30)..."
+    $durianNames = @("durian")
+    [SpriteProcessor]::ProcessItemsGrid("$root\assets\sprites\durian-raw.jpg", 1, 1, 30, 30, $durianNames, "$root\public\assets\sprites", "$root\public\assets\sprites\durian.png")
+    Copy-Item "$root\public\assets\sprites\durian.png" "$root\assets\sprites\durian.png" -Force
+}
+
+if (Test-Path "$root\assets\sprites\oyen-sheet-raw.jpg") {
+    Write-Host "Processing oyen-sheet (2 frames @ 36x28, smart valley split)..."
+    [SpriteProcessor]::ProcessHorizontalSheetSmart("$root\assets\sprites\oyen-sheet-raw.jpg", 2, 36, 28, $true, "$root\public\assets\sprites\oyen-sheet.png")
+    Copy-Item "$root\public\assets\sprites\oyen-sheet.png" "$root\assets\sprites\oyen-sheet.png" -Force
+}
+
 Write-Host "All assets processed successfully!"

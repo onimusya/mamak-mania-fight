@@ -91,6 +91,29 @@ export class ScoreSystem {
   }
 
   /**
+   * Awards flat bonus points and an exact combo boost (e.g., VIP Order Tip or Petting Oyen).
+   */
+  addBonus(points: number, bonusCombo = 0): CatchResult {
+    const safePoints = Math.max(0, Math.floor(points));
+    const safeBonus = Math.max(0, Math.floor(bonusCombo));
+
+    this._combo += safeBonus;
+    if (this._combo > this._maxCombo) {
+      this._maxCombo = this._combo;
+    }
+
+    const multiplier = getMultiplierForCombo(this._combo);
+    this._score += safePoints;
+
+    return {
+      pointsAdded: safePoints,
+      multiplier,
+      combo: this._combo,
+      score: this._score,
+    };
+  }
+
+  /**
    * Restores +1 life up to maxLives (default 3).
    */
   healLife(): HealLifeResult {

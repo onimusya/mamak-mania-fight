@@ -29,6 +29,26 @@ describe('CharacterSystem', () => {
     expect(getCharacterDef('uncle').name).toBe('BATIK UNCLE');
   });
 
+  it('assigns unique gameplay perks to all 3 playable heroes', () => {
+    const kid = getCharacterDef('customer');
+    expect(kid.perkLabel).toBe('-25% DASH CD');
+    expect(kid.dashCooldownFactor).toBe(0.75);
+    expect(kid.trayWidthBonus).toBe(0);
+    expect(kid.bonusScoreFactor).toBe(1.0);
+
+    const anep = getCharacterDef('anep');
+    expect(anep.perkLabel).toBe('+20% TRAY WIDTH');
+    expect(anep.dashCooldownFactor).toBe(1.0);
+    expect(anep.trayWidthBonus).toBe(8);
+    expect(anep.bonusScoreFactor).toBe(1.0);
+
+    const uncle = getCharacterDef('uncle');
+    expect(uncle.perkLabel).toBe('+25% TARIK/FEVER');
+    expect(uncle.dashCooldownFactor).toBe(1.0);
+    expect(uncle.trayWidthBonus).toBe(0);
+    expect(uncle.bonusScoreFactor).toBe(1.25);
+  });
+
   it('sanitizes valid and invalid character IDs', () => {
     expect(sanitizeCharacterId('customer')).toBe('customer');
     expect(sanitizeCharacterId('anep')).toBe('anep');

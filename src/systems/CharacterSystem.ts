@@ -8,6 +8,10 @@ export interface CharacterDef {
   name: string;
   subtitle: string;
   unlockHint: string;
+  perkLabel: string;
+  dashCooldownFactor: number;
+  trayWidthBonus: number;
+  bonusScoreFactor: number;
 }
 
 export const DEFAULT_CHARACTER_ID: CharacterId = 'customer';
@@ -19,6 +23,10 @@ export const PLAYABLE_CHARACTERS: readonly CharacterDef[] = [
     name: 'HUNGRY KID',
     subtitle: 'Classic Tray Runner',
     unlockHint: 'UNLOCKED BY DEFAULT',
+    perkLabel: '-25% DASH CD',
+    dashCooldownFactor: 0.75,
+    trayWidthBonus: 0,
+    bonusScoreFactor: 1.0,
   },
   {
     id: 'anep',
@@ -26,6 +34,10 @@ export const PLAYABLE_CHARACTERS: readonly CharacterDef[] = [
     name: 'WAITER ANEP',
     subtitle: 'Pro Mamak Server',
     unlockHint: '500 PTS OR 2 BADGES',
+    perkLabel: '+20% TRAY WIDTH',
+    dashCooldownFactor: 1.0,
+    trayWidthBonus: 8,
+    bonusScoreFactor: 1.0,
   },
   {
     id: 'uncle',
@@ -33,6 +45,10 @@ export const PLAYABLE_CHARACTERS: readonly CharacterDef[] = [
     name: 'BATIK UNCLE',
     subtitle: 'Pasar Malam Legend',
     unlockHint: 'UNLOCK PASAR OR 1000 PTS',
+    perkLabel: '+25% TARIK/FEVER',
+    dashCooldownFactor: 1.0,
+    trayWidthBonus: 0,
+    bonusScoreFactor: 1.25,
   },
 ];
 

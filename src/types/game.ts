@@ -41,6 +41,9 @@ export interface MamakDebugState {
   magnetActive?: boolean;
   feverActive?: boolean;
   selectedCharacter?: string;
+  raining?: boolean;
+  vipOrderActive?: boolean;
+  oyenActive?: boolean;
 }
 
 declare global {
@@ -130,6 +133,15 @@ export const KOPI_O_DEF: FoodDefinition = {
   kind: 'powerup-heal',
   bonusCombo: 0,
   gravityScale: 0.85,
+};
+
+export const DURIAN_DEF: FoodDefinition = {
+  key: 'durian',
+  label: 'Musang King',
+  points: 250,
+  kind: 'bonus',
+  bonusCombo: 2,
+  gravityScale: 0.96,
 };
 
 export function getFoodsForMode(mode: GameMode): readonly FoodDefinition[] {

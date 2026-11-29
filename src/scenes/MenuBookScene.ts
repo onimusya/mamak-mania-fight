@@ -745,21 +745,21 @@ export class MenuBookScene extends Phaser.Scene {
       // Subtle parchment stage backdrop behind sprite
       const stageG = this.add.graphics();
       stageG.fillStyle(unlocked ? PALETTE.parchmentShade : 0xcfb996, 0.55);
-      stageG.fillRect(cx + 18, cardY + 11, cardW - 36, 62);
+      stageG.fillRect(cx + 18, cardY + 9, cardW - 36, 56);
       stageG.lineStyle(1, unlocked ? PALETTE.woodMid : 0x9b866d, 0.55);
-      stageG.strokeRect(cx + 18, cardY + 11, cardW - 36, 62);
+      stageG.strokeRect(cx + 18, cardY + 9, cardW - 36, 56);
       parent.add(stageG);
 
-      // Crisp 48x56 sprite preview (1.15x scale; darkened silhouette when locked)
+      // Crisp 48x56 sprite preview (1.08x scale; darkened silhouette when locked)
       const sprite = this.add
-        .sprite(centerX, cardY + 43, charDef.spriteKey, 0)
-        .setScale(1.15);
+        .sprite(centerX, cardY + 38, charDef.spriteKey, 0)
+        .setScale(1.08);
       if (unlocked) {
         sprite.play(`${charDef.spriteKey}-idle`);
         if (isSelected) {
           this.tweens.add({
             targets: sprite,
-            y: cardY + 41,
+            y: cardY + 36,
             duration: 480,
             yoyo: true,
             repeat: -1,
@@ -775,7 +775,7 @@ export class MenuBookScene extends Phaser.Scene {
       // Character Name & Subtitle
       parent.add(
         this.add
-          .text(centerX, cardY + 84, charDef.name, {
+          .text(centerX, cardY + 74, charDef.name, {
             fontFamily: FONT_FAMILY,
             fontSize: '7px',
             color: unlocked ? PALETTE.hex.woodOutline : PALETTE.hex.woodDark,
@@ -785,7 +785,7 @@ export class MenuBookScene extends Phaser.Scene {
 
       parent.add(
         this.add
-          .text(centerX, cardY + 97, charDef.subtitle, {
+          .text(centerX, cardY + 85, charDef.subtitle, {
             fontFamily: FONT_FAMILY,
             fontSize: '5px',
             color: PALETTE.hex.woodMid,
@@ -793,17 +793,39 @@ export class MenuBookScene extends Phaser.Scene {
           .setOrigin(0.5),
       );
 
+      // Crisp Golden/Pandan Hero Perk Tag Pill
+      const perkPillG = this.add.graphics();
+      const pillW = cardW - 14;
+      const pillX = cx + 7;
+      const pillY = cardY + 93;
+      const pillH = 14;
+      perkPillG.fillStyle(isSelected ? PALETTE.pandanDark : PALETTE.woodDark, 0.95);
+      perkPillG.fillRect(pillX, pillY, pillW, pillH);
+      perkPillG.lineStyle(1, isSelected ? PALETTE.pandanLight : PALETTE.goldAccent, 0.95);
+      perkPillG.strokeRect(pillX, pillY, pillW, pillH);
+      parent.add(perkPillG);
+
+      parent.add(
+        this.add
+          .text(centerX, pillY + 7, charDef.perkLabel, {
+            fontFamily: FONT_FAMILY,
+            fontSize: '5px',
+            color: isSelected ? '#C7F9CC' : PALETTE.hex.goldAccent,
+          })
+          .setOrigin(0.5),
+      );
+
       if (unlocked) {
         if (isSelected) {
           // Highlighted pandan-green SELECTED badge (non-clickable active state)
-          const badgePanel = createWoodPanel(this, cx + 18, cardY + 116, 96, 22, {
+          const badgePanel = createWoodPanel(this, cx + 18, cardY + 118, 96, 22, {
             fillColor: PALETTE.pandanGreen,
             frameColor: PALETTE.pandanDark,
             highlightColor: PALETTE.pandanLight,
             shadowColor: PALETTE.woodOutline,
           });
           const badgeText = this.add
-            .text(centerX, cardY + 127, 'SELECTED', {
+            .text(centerX, cardY + 129, 'SELECTED', {
               fontFamily: FONT_FAMILY,
               fontSize: '7px',
               color: PALETTE.hex.goldAccent,
@@ -816,7 +838,7 @@ export class MenuBookScene extends Phaser.Scene {
           // Interactive gold SELECT button
           const selectBtn = createWoodButton(this, {
             x: centerX,
-            y: cardY + 127,
+            y: cardY + 129,
             width: 96,
             height: 22,
             label: 'SELECT',
@@ -836,14 +858,14 @@ export class MenuBookScene extends Phaser.Scene {
         }
       } else {
         // Muted stone LOCKED badge + clear unlock hint
-        const lockedBadge = createWoodPanel(this, cx + 26, cardY + 107, 80, 18, {
+        const lockedBadge = createWoodPanel(this, cx + 26, cardY + 112, 80, 16, {
           fillColor: 0x4a3d38,
           frameColor: 0x3b302c,
           highlightColor: 0x6b5a52,
           shadowColor: PALETTE.woodOutline,
         });
         const lockedText = this.add
-          .text(centerX, cardY + 116, 'LOCKED', {
+          .text(centerX, cardY + 120, 'LOCKED', {
             fontFamily: FONT_FAMILY,
             fontSize: '6px',
             color: '#C8B8A6',
@@ -852,7 +874,7 @@ export class MenuBookScene extends Phaser.Scene {
           })
           .setOrigin(0.5);
         const hintText = this.add
-          .text(centerX, cardY + 139, charDef.unlockHint, {
+          .text(centerX, cardY + 141, charDef.unlockHint, {
             fontFamily: FONT_FAMILY,
             fontSize: '5px',
             color: PALETTE.hex.woodDark,

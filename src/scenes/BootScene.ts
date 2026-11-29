@@ -16,11 +16,13 @@ const AUDIO_ASSETS = [
   'sfx-locked',
   'sfx-unlock',
   'sfx-gameover',
+  'sfx-meow',
   'voice-order',
   'voice-tarik',
   'voice-amuk',
   'voice-aduh',
   'voice-fever',
+  'voice-tip',
 ] as const;
 
 const ITEM_SPRITES = [
@@ -37,6 +39,7 @@ const ITEM_SPRITES = [
   'mercun',
   'milo-dino',
   'kopi-o',
+  'durian',
   'heart',
 ] as const;
 
@@ -92,6 +95,10 @@ export class BootScene extends Phaser.Scene {
     this.load.spritesheet('uncle', 'assets/sprites/uncle-sheet.png', {
       frameWidth: 48,
       frameHeight: 56,
+    });
+    this.load.spritesheet('oyen', 'assets/sprites/oyen-sheet.png', {
+      frameWidth: 36,
+      frameHeight: 28,
     });
 
     // Individual 28x28 food, hazard, and HUD sprites
@@ -197,6 +204,18 @@ export class BootScene extends Phaser.Scene {
           repeat: 0,
         });
       }
+    }
+
+    if (!this.anims.exists('oyen-trot')) {
+      this.anims.create({
+        key: 'oyen-trot',
+        frames: [
+          { key: 'oyen', frame: 0 },
+          { key: 'oyen', frame: 1 },
+        ],
+        frameRate: 6,
+        repeat: -1,
+      });
     }
   }
 }

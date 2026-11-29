@@ -3,12 +3,19 @@ import type { GameMode } from '../types/game';
 import { storageSystem } from './StorageSystem';
 
 type BgmKey = 'bgm-mamak' | 'bgm-pasar-malam';
-type VoiceKey = 'voice-order' | 'voice-tarik' | 'voice-amuk' | 'voice-aduh' | 'voice-fever';
+type VoiceKey =
+  | 'voice-order'
+  | 'voice-tarik'
+  | 'voice-amuk'
+  | 'voice-aduh'
+  | 'voice-fever'
+  | 'voice-tip';
 
 const VOICE_PRIORITY: Record<VoiceKey, number> = {
   'voice-order': 1,
   'voice-tarik': 2,
   'voice-aduh': 3,
+  'voice-tip': 3,
   'voice-amuk': 4,
   'voice-fever': 4,
 };
@@ -202,6 +209,10 @@ export class AudioSystem {
     this.playSfx('sfx-gameover', 0.75, 1.0);
   }
 
+  playMeow(): void {
+    this.playSfx('sfx-meow', 0.72, 1.0);
+  }
+
   playVoiceOrder(): void {
     this.playVoice('voice-order', 0.9);
   }
@@ -220,6 +231,10 @@ export class AudioSystem {
 
   playVoiceFever(): void {
     this.playVoice('voice-fever', 0.9);
+  }
+
+  playVoiceTip(): void {
+    this.playVoice('voice-tip', 0.92);
   }
 
   stopVoice(): void {

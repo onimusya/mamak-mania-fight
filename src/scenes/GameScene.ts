@@ -1,7 +1,7 @@
 import Phaser from 'phaser';
 import { audioSystem } from '../systems/AudioSystem';
 import { BossSystem, type BossThrowPlan } from '../systems/BossSystem';
-import type { CharacterId } from '../systems/CharacterSystem';
+import { type CharacterDef, type CharacterId, getCharacterDef } from '../systems/CharacterSystem';
 import {
   getBombChance,
   getGravityY,
@@ -25,7 +25,10 @@ import {
   TEH_TARIK_DEF,
   type TehTarikMotionConfig,
 } from '../systems/TehTarikSystem';
+import { type VipOrder, VipOrderSystem } from '../systems/VipOrderSystem';
+import { WeatherSystem } from '../systems/WeatherSystem';
 import {
+  DURIAN_DEF,
   FONT_FAMILY,
   type FoodDefinition,
   formatTimeMMSS,
@@ -54,6 +57,14 @@ interface FallingItemData {
   curved?: TehTarikMotionConfig;
   ageSec: number;
   glow?: Phaser.GameObjects.Arc;
+  bouncesLeft?: number;
+}
+
+interface RainStreak {
+  x: number;
+  y: number;
+  len: number;
+  speed: number;
 }
 
 const CHEF_MIN_X = 110;
@@ -87,6 +98,8 @@ export class GameScene extends Phaser.Scene {
   private scoreSystem!: ScoreSystem;
   private bossSystem!: BossSystem;
   private powerUpSystem!: PowerUpSystem;
+  private vipOrderSystem!: VipOrderSystem;
+  private weatherSystem!: WeatherSystem;
 
   private chef!: Phaser.GameObjects.Sprite;
   private chefY = MAMAK_CHEF_Y;
@@ -99,6 +112,8 @@ export class GameScene extends Phaser.Scene {
 
   private player!: Phaser.Physics.Arcade.Sprite;
   private characterId: CharacterId = 'customer';
+  private characterDef!: CharacterDef;
+  private dashCooldownMs = DASH_COOLDOWN_MS;
   private facingDir = 1;
   private dashEndTime = 0;
   private dashCooldownUntil = 0;
@@ -113,6 +128,12 @@ export class GameScene extends Phaser.Scene {
   private nextTehTarikAtMs = 10000;
   private nextMiloDinoAtMs = 17000;
   private nextKopiOAtMs = 14000;
+  private nextDurianAtMs = 22000;
+  private nextOyenAtMs = 24000;
+
+  private oyenSprite: Phaser.GameObjects.Sprite | null = null;
+  private oyenDir = 1;
+  private oyenPettedThisVisit = false;
 
   private itemsGroup!: Phaser.Physics.Arcade.Group;
 
@@ -158,6 +179,21 @@ export class GameScene extends Phaser.Scene {
   private feverBannerContainer!: Phaser.GameObjects.Container;
   private feverBannerText!: Phaser.GameObjects.Text;
 
+  // VIP Order Rush Slip & Monsoon Rainstorm Visuals
+  private vipSlipContainer!: Phaser.GameObjects.Container;
+  private vipHeaderText!: Phaser.GameObjects.Text;
+  private vipItemsContainer!: Phaser.GameObjects.Container;
+  private vipSlipOrderId = -1;
+  private vipItemCounters: Array<{
+    dishKey: string;
+    text: Phaser.GameObjects.Text;
+    required: number;
+  }> = [];
+  private rainGraphics!: Phaser.GameObjects.Graphics;
+  private rainStreaks: RainStreak[] = [];
+  private rainHudContainer!: Phaser.GameObjects.Container;
+  private rainHudText!: Phaser.GameObjects.Text;
+
   // Pause Modal
   private pauseModalContainer!: Phaser.GameObjects.Container;
   private pauseSoundButton!: WoodButtonHandle;
@@ -174,11 +210,20 @@ export class GameScene extends Phaser.Scene {
     this.scoreSystem = new ScoreSystem(3);
     this.bossSystem = new BossSystem();
     this.powerUpSystem = new PowerUpSystem();
+    this.vipOrderSystem = new VipOrderSystem();
+    this.weatherSystem = new WeatherSystem();
     this.elapsedMs = 0;
     this.nextThrowAtMs = 650;
     this.nextTehTarikAtMs = getNextTehTarikDelayMs(true);
     this.nextMiloDinoAtMs = Phaser.Math.Between(16000, 20000);
     this.nextKopiOAtMs = Phaser.Math.Between(13000, 17000);
+    this.nextDurianAtMs = Phaser.Math.Between(20000, 26000);
+    this.nextOyenAtMs = Phaser.Math.Between(22000, 28000);
+    this.oyenSprite = null;
+    this.oyenDir = 1;
+    this.oyenPettedThisVisit = false;
+    this.vipSlipOrderId = -1;
+    this.vipItemCounters = [];
     this.chefY = this.mode === 'pasar-malam' ? PASAR_CHEF_Y : MAMAK_CHEF_Y;
     this.throwOriginY = this.mode === 'pasar-malam' ? PASAR_THROW_ORIGIN_Y : MAMAK_THROW_ORIGIN_Y;
     this.chefBaseX = 240;
@@ -187,6 +232,8 @@ export class GameScene extends Phaser.Scene {
     this.bossVisualActive = false;
     this.unlockedPasarMalamThisRun = false;
     this.characterId = storageSystem.getSelectedCharacter();
+    this.characterDef = getCharacterDef(this.characterId);
+    this.dashCooldownMs = Math.round(DASH_COOLDOWN_MS * this.characterDef.dashCooldownFactor);
     this.facingDir = 1;
     this.dashEndTime = 0;
     this.dashCooldownUntil = 0;
@@ -243,13 +290,15 @@ export class GameScene extends Phaser.Scene {
       .setCrop(0, counterCropY, NATIVE_WIDTH, counterCropH)
       .setDepth(7);
 
-    // Selected playable character along the tiled floor
+    // Selected playable character along the tiled floor (with Hero Perk tray width)
     this.player = this.physics.add.sprite(240, PLAYER_Y, this.characterId, 0).setDepth(10);
     this.player.play(`${this.characterId}-idle`);
     const playerBody = this.player.body as Phaser.Physics.Arcade.Body;
     playerBody.setAllowGravity(false);
-    playerBody.setSize(34, 26);
-    playerBody.setOffset(7, 10);
+    const trayWidth = 34 + this.characterDef.trayWidthBonus;
+    const trayOffsetX = Math.round((48 - trayWidth) / 2);
+    playerBody.setSize(trayWidth, 26);
+    playerBody.setOffset(trayOffsetX, 10);
 
     // Falling items physics group
     this.itemsGroup = this.physics.add.group({
@@ -268,6 +317,8 @@ export class GameScene extends Phaser.Scene {
     );
 
     this.setupHud();
+    this.setupVipOrderSlip();
+    this.setupWeatherVisuals();
     this.setupBossBanner();
     this.setupPowerUpVisuals();
     this.setupUnlockToast();
@@ -296,14 +347,18 @@ export class GameScene extends Phaser.Scene {
       if (powerUpTick.feverEnded) {
         this.onSambalFeverEnd();
       }
+      this.updateVipOrder(dt);
+      this.updateWeather(dt);
       this.checkPasarMalamUnlock();
       this.updateBossEvent(dt);
       this.updateChef(dt);
       this.updatePlayer(dt);
+      this.updateOyen(dt);
       this.updateSpawning();
     }
 
     this.updateFallingItems(dt);
+    this.renderRainVisuals(dt);
     this.updatePowerUpVisuals();
     this.updateDashBar();
     this.timerText.setText(formatTimeMMSS(this.elapsedMs / 1000));
@@ -629,9 +684,325 @@ export class GameScene extends Phaser.Scene {
     });
   }
 
+  private setupVipOrderSlip(): void {
+    // Compact Stardew carved-wood & parchment kopitiam order slip below hearts plaque (x:6, y:38, w:132, h:36)
+    this.vipSlipContainer = this.add.container(6, 38).setDepth(20);
+    const panel = createWoodPanel(this, 0, 0, 132, 36, {
+      fillColor: PALETTE.parchment,
+      frameColor: PALETTE.woodMid,
+      highlightColor: PALETTE.goldAccent,
+      shadowColor: PALETTE.woodDark,
+    });
+    this.vipHeaderText = this.add
+      .text(8, 11, 'VIP ORDER (16s)', {
+        fontFamily: FONT_FAMILY,
+        fontSize: '5px',
+        color: PALETTE.hex.chiliRed,
+      })
+      .setOrigin(0, 0.5);
+    this.vipItemsContainer = this.add.container(0, 0);
+
+    this.vipSlipContainer.add([panel, this.vipHeaderText, this.vipItemsContainer]);
+    this.vipSlipContainer.setVisible(false);
+    this.vipSlipContainer.setAlpha(0);
+  }
+
+  private setupWeatherVisuals(): void {
+    // Diagonal monsoon pixel rain streaks layer
+    this.rainGraphics = this.add.graphics().setDepth(17);
+    this.rainStreaks = [];
+    for (let i = 0; i < 42; i++) {
+      this.rainStreaks.push({
+        x: Phaser.Math.Between(0, NATIVE_WIDTH),
+        y: Phaser.Math.Between(0, NATIVE_HEIGHT),
+        len: Phaser.Math.Between(8, 15),
+        speed: Phaser.Math.Between(240, 340),
+      });
+    }
+
+    // Compact "HUJAN! +50%" pill (top-center when Magnet is hidden, shifts cleanly below Score plaque if Magnet active)
+    this.rainHudContainer = this.add.container(212, 20).setDepth(24);
+    const rainPanel = createWoodPanel(this, -56, -9, 112, 18, {
+      fillColor: 0x1e3a5f,
+      frameColor: 0x5ea3d8,
+      highlightColor: 0x9cd4ff,
+      shadowColor: PALETTE.woodOutline,
+    });
+    this.rainHudText = this.add
+      .text(0, 0, 'HUJAN! +50%', {
+        fontFamily: FONT_FAMILY,
+        fontSize: '6px',
+        color: '#C7EAFF',
+        stroke: PALETTE.hex.woodOutline,
+        strokeThickness: 2,
+      })
+      .setOrigin(0.5);
+    this.rainHudContainer.add([rainPanel, this.rainHudText]);
+    this.rainHudContainer.setVisible(false);
+  }
+
+  private updateVipOrder(dt: number): void {
+    const tick = this.vipOrderSystem.update(dt, this.elapsedMs, this.mode);
+    if (tick.started) {
+      this.showVipOrderSlip(tick.started);
+    } else if (tick.expired) {
+      this.hideVipOrderSlip();
+    } else if (tick.activeOrder) {
+      const secs = Math.ceil(tick.activeOrder.remainingMs / 1000);
+      this.vipHeaderText.setText(`VIP ORDER (${secs}s)`);
+      this.vipHeaderText.setColor(secs <= 4 ? PALETTE.hex.chiliRed : PALETTE.hex.woodDark);
+    }
+  }
+
+  private showVipOrderSlip(order: VipOrder): void {
+    this.vipSlipOrderId = order.id;
+    this.vipItemsContainer.removeAll(true);
+    this.vipItemCounters = [];
+
+    const secs = Math.ceil(order.remainingMs / 1000);
+    this.vipHeaderText.setText(`VIP ORDER (${secs}s)`).setColor(PALETTE.hex.woodDark);
+
+    const colWidth = order.items.length === 1 ? 116 : 60;
+    order.items.forEach((req, idx) => {
+      const baseX = 11 + idx * colWidth;
+      const icon = this.add.image(baseX + 4, 24, req.dishKey).setDisplaySize(13, 13);
+      const label =
+        order.items.length === 1
+          ? `${req.caught}/${req.required} ${req.label.toUpperCase()}`
+          : `${req.caught}/${req.required}`;
+      const counterText = this.add
+        .text(baseX + 14, 24, label, {
+          fontFamily: FONT_FAMILY,
+          fontSize: '5px',
+          color: PALETTE.hex.woodOutline,
+        })
+        .setOrigin(0, 0.5);
+      this.vipItemsContainer.add([icon, counterText]);
+      this.vipItemCounters.push({
+        dishKey: req.dishKey,
+        text: counterText,
+        required: req.required,
+      });
+    });
+
+    this.tweens.killTweensOf(this.vipSlipContainer);
+    this.vipSlipContainer.setVisible(true);
+    this.vipSlipContainer.setAlpha(1);
+    this.vipSlipContainer.setX(-144);
+    this.tweens.add({
+      targets: this.vipSlipContainer,
+      x: 6,
+      duration: 240,
+      ease: 'Back.easeOut',
+    });
+  }
+
+  private refreshVipOrderSlipProgress(): void {
+    const order = this.vipOrderSystem.getActiveOrder();
+    if (!order || order.id !== this.vipSlipOrderId) {
+      return;
+    }
+    const single = order.items.length === 1;
+    order.items.forEach((req, idx) => {
+      const entry = this.vipItemCounters[idx];
+      if (!entry || !entry.text.active) return;
+      const done = req.caught >= req.required;
+      entry.text.setText(
+        single ? `${req.caught}/${req.required} ${req.label.toUpperCase()}` : `${req.caught}/${req.required}`,
+      );
+      entry.text.setColor(done ? PALETTE.hex.pandanGreen : PALETTE.hex.woodOutline);
+    });
+  }
+
+  private hideVipOrderSlip(): void {
+    this.vipSlipOrderId = -1;
+    this.tweens.killTweensOf(this.vipSlipContainer);
+    this.tweens.add({
+      targets: this.vipSlipContainer,
+      x: -146,
+      alpha: 0,
+      duration: 240,
+      ease: 'Quad.easeIn',
+      onComplete: () => {
+        this.vipSlipContainer.setVisible(false);
+      },
+    });
+  }
+
+  private onVipOrderCompleted(tipPoints: number, bonusCombo: number): void {
+    const prevMultiplier = this.scoreSystem.multiplier;
+    const bonusRes = this.scoreSystem.addBonus(tipPoints, bonusCombo);
+    const tieredUp = bonusRes.multiplier > prevMultiplier;
+
+    audioSystem.playUnlock();
+    audioSystem.playVoiceTip();
+
+    this.spawnFloatingText(
+      Math.round(this.player.x),
+      this.player.y - 34,
+      `VIP TIP! +${tipPoints}`,
+      PALETTE.hex.goldAccent,
+      9,
+    );
+    this.spawnBurst(76, 53, PALETTE.goldAccent, 8);
+    this.spawnBurst(this.player.x, this.player.y - 16, PALETTE.goldAccent, 8);
+    this.spawnBurst(this.player.x, this.player.y - 16, 0xfff6d6, 6);
+
+    this.hideVipOrderSlip();
+
+    if (this.powerUpSystem.checkFeverTrigger(bonusRes.combo)) {
+      this.onSambalFeverStart();
+    }
+    this.syncHud(true, tieredUp);
+    this.checkPasarMalamUnlock();
+    this.checkProgressionBadges();
+  }
+
+  private updateWeather(dt: number): void {
+    const tick = this.weatherSystem.update(dt, this.elapsedMs);
+    if (tick.started) {
+      // Soft cool lightning flash when Hujan Lebat rolls in
+      this.cameras.main.flash(110, 200, 228, 255, false);
+      this.spawnFloatingText(NATIVE_WIDTH / 2, 108, 'HUJAN LEBAT! +50%', '#C7EAFF', 8);
+    }
+    if (tick.isRaining && !this.isEnding) {
+      const magnetVisible = this.powerUpSystem.isMagnetActive();
+      const targetX = 212;
+      const targetY = magnetVisible ? 40 : 20;
+      this.rainHudContainer.setPosition(targetX, targetY);
+      this.rainHudContainer.setVisible(true);
+      const secs = Math.ceil(this.weatherSystem.getRemainingSeconds());
+      this.rainHudText.setText(`HUJAN! +50% ${secs}s`);
+    } else {
+      this.rainHudContainer.setVisible(false);
+    }
+  }
+
+  private renderRainVisuals(dt: number): void {
+    this.rainGraphics.clear();
+    if (!this.weatherSystem.isRaining()) {
+      return;
+    }
+
+    const dtSec = dt / 1000;
+    const windAccel = this.weatherSystem.getWindAccelX();
+    const windSign = windAccel >= 0 ? 1 : -1;
+    const vx = windSign * 95;
+
+    // Subtle cool monsoon atmosphere tint
+    this.rainGraphics.fillStyle(0x1b3a5c, 0.11);
+    this.rainGraphics.fillRect(0, 0, NATIVE_WIDTH, NATIVE_HEIGHT);
+
+    // Crisp diagonal pixel rain streaks
+    this.rainGraphics.lineStyle(1, 0xc7eaff, 0.55);
+    for (const streak of this.rainStreaks) {
+      streak.x += vx * dtSec;
+      streak.y += streak.speed * dtSec;
+      if (streak.y > NATIVE_HEIGHT + 12) {
+        streak.y = -Phaser.Math.Between(6, 24);
+        streak.x = Phaser.Math.Between(-30, NATIVE_WIDTH + 30);
+      }
+      if (streak.x < -36) {
+        streak.x = NATIVE_WIDTH + 20;
+      } else if (streak.x > NATIVE_WIDTH + 36) {
+        streak.x = -20;
+      }
+      const x1 = Math.round(streak.x);
+      const y1 = Math.round(streak.y);
+      const dx = Math.round(windSign * (streak.len * 0.38));
+      this.rainGraphics.lineBetween(x1, y1, x1 + dx, y1 + streak.len);
+    }
+  }
+
+  private updateOyen(dt: number): void {
+    if (!this.oyenSprite) {
+      if (this.elapsedMs >= this.nextOyenAtMs) {
+        this.spawnOyen();
+      }
+      return;
+    }
+
+    const dtSec = dt / 1000;
+    this.oyenSprite.x += this.oyenDir * 64 * dtSec;
+
+    // Pet Oyen: dashing past Oyen within 36px (once per visit)
+    const isDashing = this.elapsedMs < this.dashEndTime;
+    if (
+      !this.oyenPettedThisVisit &&
+      isDashing &&
+      Math.abs(this.player.x - this.oyenSprite.x) <= 36
+    ) {
+      this.oyenPettedThisVisit = true;
+      const prevMultiplier = this.scoreSystem.multiplier;
+      const petRes = this.scoreSystem.addBonus(50, 2);
+      const tieredUp = petRes.multiplier > prevMultiplier;
+
+      audioSystem.playMeow();
+      this.spawnFloatingText(
+        Math.round(this.oyenSprite.x),
+        214,
+        'PET OYEN! +2 COMBO',
+        '#FFD166',
+        7,
+      );
+
+      // Cute floating heart & sparkles above Oyen
+      const heart = this.add
+        .image(Math.round(this.oyenSprite.x), 226, 'heart')
+        .setDisplaySize(12, 12)
+        .setDepth(28);
+      this.tweens.add({
+        targets: heart,
+        y: 204,
+        alpha: 0,
+        duration: 580,
+        ease: 'Quad.easeOut',
+        onComplete: () => heart.destroy(),
+      });
+      this.spawnBurst(this.oyenSprite.x, 232, 0xff9eb5, 6);
+      this.spawnBurst(this.oyenSprite.x, 232, PALETTE.goldAccent, 5);
+
+      // Happy little Oyen hop
+      this.tweens.add({
+        targets: this.oyenSprite,
+        y: 236,
+        duration: 110,
+        yoyo: true,
+        ease: 'Quad.easeOut',
+      });
+
+      if (this.powerUpSystem.checkFeverTrigger(petRes.combo)) {
+        this.onSambalFeverStart();
+      }
+      this.syncHud(true, tieredUp);
+      this.checkPasarMalamUnlock();
+      this.checkProgressionBadges();
+    }
+
+    // Despawn when Oyen trots off the opposite edge
+    if (
+      (this.oyenDir > 0 && this.oyenSprite.x > NATIVE_WIDTH + 28) ||
+      (this.oyenDir < 0 && this.oyenSprite.x < -28)
+    ) {
+      this.oyenSprite.destroy();
+      this.oyenSprite = null;
+      this.nextOyenAtMs = this.elapsedMs + Phaser.Math.Between(22000, 28000);
+    }
+  }
+
+  private spawnOyen(): void {
+    this.oyenDir = Math.random() < 0.5 ? 1 : -1;
+    const startX = this.oyenDir > 0 ? -24 : NATIVE_WIDTH + 24;
+    this.oyenSprite = this.add.sprite(startX, 244, 'oyen', 0).setDepth(11);
+    this.oyenSprite.setFlipX(this.oyenDir < 0);
+    this.oyenSprite.play('oyen-trot');
+    this.oyenPettedThisVisit = false;
+    audioSystem.playMeow();
+  }
+
   private setupBossBanner(): void {
     this.bossBannerContainer = this.add.container(NATIVE_WIDTH / 2, 50).setDepth(32);
-    const panel = createWoodPanel(this, -114, -14, 228, 28, {
+    const panel = createWoodPanel(this, -96, -14, 192, 28, {
       fillColor: PALETTE.chiliRed,
       rivets: true,
     });
@@ -1134,7 +1505,7 @@ export class GameScene extends Phaser.Scene {
     }
 
     this.dashEndTime = this.elapsedMs + DASH_DURATION_MS;
-    this.dashCooldownUntil = this.elapsedMs + DASH_COOLDOWN_MS;
+    this.dashCooldownUntil = this.elapsedMs + this.dashCooldownMs;
     this.player.play(`${this.characterId}-dash`);
     audioSystem.playDash();
 
@@ -1186,6 +1557,12 @@ export class GameScene extends Phaser.Scene {
       } else {
         this.nextKopiOAtMs = this.elapsedMs + 3000;
       }
+    }
+
+    // Periodic Bouncing Musang King Durian bonus (~20-26s)
+    if (this.elapsedMs >= this.nextDurianAtMs) {
+      this.spawnDurian(elapsedSec);
+      this.nextDurianAtMs = this.elapsedMs + Phaser.Math.Between(20000, 26000);
     }
 
     if (this.elapsedMs < this.nextThrowAtMs) {
@@ -1303,6 +1680,54 @@ export class GameScene extends Phaser.Scene {
     sprite.setData('itemData', itemData);
   }
 
+  private spawnDurian(elapsedSec: number): void {
+    if (!this.bossVisualActive) {
+      this.chef.play('chef-throw');
+      this.chefThrowAnimUntil = this.elapsedMs + 240;
+    }
+
+    const targetX = Phaser.Math.Clamp(
+      this.chef.x + Phaser.Math.Between(-130, 130),
+      72,
+      408,
+    );
+
+    const glow = this.add
+      .circle(Math.round(this.chef.x), this.throwOriginY, 16, 0x9be54c, 0.36)
+      .setDepth(8);
+
+    const sprite = this.itemsGroup.create(
+      Math.round(this.chef.x),
+      this.throwOriginY,
+      DURIAN_DEF.key,
+    ) as Phaser.Physics.Arcade.Sprite;
+
+    sprite.setDepth(9);
+    const body = sprite.body as Phaser.Physics.Arcade.Body;
+    body.setSize(22, 22);
+    body.setOffset(4, 4);
+
+    const gravityY = getGravityY(elapsedSec, this.mode) * (DURIAN_DEF.gravityScale ?? 0.96);
+    const launchSpeed = getLaunchSpeed(elapsedSec, this.mode) * 0.96;
+    const vy = -launchSpeed * Phaser.Math.FloatBetween(0.62, 0.82);
+    const dy = PLAYER_Y - this.throwOriginY;
+    const disc = vy * vy + 2 * gravityY * dy;
+    const flightTime = (-vy + Math.sqrt(Math.max(1, disc))) / gravityY;
+    const vx = (targetX - this.chef.x) / Math.max(0.4, flightTime);
+
+    body.setGravityY(gravityY);
+    body.setVelocity(vx, vy);
+
+    const itemData: FallingItemData = {
+      def: DURIAN_DEF,
+      spinSpeed: Phaser.Math.FloatBetween(-90, 90),
+      ageSec: 0,
+      glow,
+      bouncesLeft: 1,
+    };
+    sprite.setData('itemData', itemData);
+  }
+
   private spawnTehTarik(originX: number): void {
     if (!this.bossVisualActive) {
       this.chef.play('chef-throw');
@@ -1416,10 +1841,44 @@ export class GameScene extends Phaser.Scene {
           });
         }
       } else {
+        // Apply Hujan Lebat sideways monsoon wind to falling non-Teh-Tarik food & bonus items
+        const windAccel = this.weatherSystem.getWindAccelX();
+        if (
+          windAccel !== 0 &&
+          !magnetPulled &&
+          (data.def.kind === 'food' || data.def.kind === 'bonus')
+        ) {
+          const body = item.body as Phaser.Physics.Arcade.Body | null;
+          if (body) {
+            body.velocity.x = Phaser.Math.Clamp(body.velocity.x + windAccel * dtSec, -175, 175);
+            if (item.x < 22 && body.velocity.x < 0) {
+              body.velocity.x = -body.velocity.x * 0.6;
+            } else if (item.x > NATIVE_WIDTH - 22 && body.velocity.x > 0) {
+              body.velocity.x = -body.velocity.x * 0.6;
+            }
+          }
+        }
+
         item.angle += data.spinSpeed * dtSec;
         if (data.glow && data.glow.active) {
           data.glow.setPosition(Math.round(item.x), Math.round(item.y));
           data.glow.setScale(0.92 + Math.sin(data.ageSec * 9) * 0.14);
+        }
+
+        // Green-gold sparkles on bouncing Musang King Durian
+        if (data.def.key === 'durian' && Math.random() < 0.4) {
+          const p = this.add
+            .image(item.x + Phaser.Math.Between(-6, 6), item.y - 5, 'px')
+            .setTint(Math.random() < 0.55 ? 0x9be54c : PALETTE.goldAccent)
+            .setScale(1.4)
+            .setDepth(8);
+          this.tweens.add({
+            targets: p,
+            y: p.y - 10,
+            alpha: 0,
+            duration: 240,
+            onComplete: () => p.destroy(),
+          });
         }
 
         // Subtle warm sparkles on falling power-ups
@@ -1477,8 +1936,40 @@ export class GameScene extends Phaser.Scene {
         });
       }
 
+      // Cheeky Mamak Cat Oyen steals falling 'food' items near the floor (no life lost!)
+      if (
+        !this.isEnding &&
+        this.oyenSprite &&
+        this.oyenSprite.active &&
+        data.def.kind === 'food' &&
+        item.y >= 224 &&
+        Math.hypot(item.x - this.oyenSprite.x, item.y - this.oyenSprite.y) <= 26
+      ) {
+        this.destroyItemWithExtras(item, data);
+        audioSystem.playMeow();
+        this.spawnFloatingText(Math.round(this.oyenSprite.x), 220, 'OYEN STOLE IT!', '#FF9E3D', 7);
+        this.spawnBurst(this.oyenSprite.x, 236, 0xff9e3d, 5);
+        continue;
+      }
+
       if (item.y >= GROUND_MISS_Y) {
-        if (data.def.kind === 'food' || data.def.kind === 'bonus') {
+        if (data.def.key === 'durian') {
+          if ((data.bouncesLeft ?? 0) > 0) {
+            data.bouncesLeft = 0;
+            item.y = GROUND_MISS_Y - 2;
+            const body = item.body as Phaser.Physics.Arcade.Body | null;
+            if (body) {
+              body.setVelocity(body.velocity.x * 0.8, -215);
+            }
+            audioSystem.playLocked();
+            this.spawnBurst(item.x, GROUND_MISS_Y - 4, 0x9be54c, 6);
+            this.spawnBurst(item.x, GROUND_MISS_Y - 4, PALETTE.goldAccent, 4);
+            this.spawnFloatingText(Math.round(item.x), GROUND_MISS_Y - 14, 'BOING!', '#C7F9CC', 7);
+            continue;
+          }
+          // Second ground touch: Durian vanishes cleanly without resetting combo
+          this.destroyItemWithExtras(item, data);
+        } else if (data.def.kind === 'food' || data.def.kind === 'bonus') {
           this.handleFoodMiss(item, data);
         } else if (data.def.kind === 'powerup-magnet' || data.def.kind === 'powerup-heal') {
           // Missing a power-up cleans it up without resetting combo or costing a life
@@ -1528,10 +2019,15 @@ export class GameScene extends Phaser.Scene {
     this.destroyItemWithExtras(item, data);
 
     const prevMultiplier = this.scoreSystem.multiplier;
+    const feverFactor = this.powerUpSystem.getScoreFactor();
+    const rainFactor = this.weatherSystem.getScoreFactor();
+    const heroFactor = this.powerUpSystem.isFeverActive()
+      ? this.characterDef.bonusScoreFactor
+      : 1.0;
     const result = this.scoreSystem.catchFood(
       def.points,
       def.bonusCombo,
-      this.powerUpSystem.getScoreFactor(),
+      feverFactor * rainFactor * heroFactor,
     );
     const tieredUp = result.multiplier > prevMultiplier;
 
@@ -1598,7 +2094,13 @@ export class GameScene extends Phaser.Scene {
 
     const prevMultiplier = this.scoreSystem.multiplier;
     const feverFactor = this.powerUpSystem.getScoreFactor();
-    const result = this.scoreSystem.catchFood(def.points, def.bonusCombo, feverFactor);
+    const rainFactor = this.weatherSystem.getScoreFactor();
+    const heroFactor =
+      def.key === 'teh-tarik' || this.powerUpSystem.isFeverActive()
+        ? this.characterDef.bonusScoreFactor
+        : 1.0;
+    const totalScoreFactor = feverFactor * rainFactor * heroFactor;
+    const result = this.scoreSystem.catchFood(def.points, def.bonusCombo, totalScoreFactor);
     const tieredUp = result.multiplier > prevMultiplier;
 
     // Squash-and-stretch on customer catch
@@ -1613,7 +2115,12 @@ export class GameScene extends Phaser.Scene {
       ease: 'Quad.easeOut',
     });
 
-    if (isBonus) {
+    if (def.key === 'durian') {
+      audioSystem.playUnlock();
+      this.spawnFloatingText(x, y - 12, `MUSANG KING! +${result.pointsAdded}`, '#C7F9CC', 9);
+      this.spawnBurst(x, y, 0x9be54c, 8);
+      this.spawnBurst(x, y - 4, PALETTE.goldAccent, 6);
+    } else if (isBonus) {
       audioSystem.playTehTarik();
       audioSystem.playVoiceTarik();
       this.spawnFloatingText(x, y - 12, `TARIK! +${result.pointsAdded}`, PALETTE.hex.goldAccent, 10);
@@ -1622,7 +2129,7 @@ export class GameScene extends Phaser.Scene {
     } else {
       audioSystem.playCatch(result.multiplier);
       const color =
-        feverFactor > 1
+        totalScoreFactor > 1
           ? PALETTE.hex.goldAccent
           : result.multiplier >= 3
             ? PALETTE.hex.goldAccent
@@ -1642,6 +2149,16 @@ export class GameScene extends Phaser.Scene {
     this.checkPasarMalamUnlock();
     storageSystem.incrementDishCount(def.key);
     this.checkProgressionBadges();
+
+    // Check VIP Order progress for caught food items
+    if (def.kind === 'food') {
+      const vipRes = this.vipOrderSystem.onCatchFood(def.key);
+      if (vipRes.completed) {
+        this.onVipOrderCompleted(vipRes.tipPoints, vipRes.bonusCombo);
+      } else if (vipRes.matched) {
+        this.refreshVipOrderSlipProgress();
+      }
+    }
   }
 
   private onSambalFeverStart(): void {
@@ -2004,7 +2521,7 @@ export class GameScene extends Phaser.Scene {
 
   private updateDashBar(): void {
     const remaining = Math.max(0, this.dashCooldownUntil - this.elapsedMs);
-    const ratio = 1 - remaining / DASH_COOLDOWN_MS;
+    const ratio = 1 - remaining / this.dashCooldownMs;
     const ready = remaining <= 0;
 
     this.dashButton.setEnabled(ready && !this.isEnding && !this.isPaused);
@@ -2134,6 +2651,9 @@ export class GameScene extends Phaser.Scene {
       magnetActive: this.powerUpSystem.isMagnetActive(),
       feverActive: this.powerUpSystem.isFeverActive(),
       selectedCharacter: this.characterId,
+      raining: this.weatherSystem.isRaining(),
+      vipOrderActive: this.vipOrderSystem.getActiveOrder() !== null,
+      oyenActive: this.oyenSprite !== null && this.oyenSprite.active,
     });
   }
 }

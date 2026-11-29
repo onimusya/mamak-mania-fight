@@ -109,3 +109,17 @@ Chronological record of completed tasks, subagent owners, critic verdicts, and c
   - Built `CharacterSystem.ts` + backward-compatible `selectedCharacter` persistence in `StorageSystem.ts`.
   - Added 4th **`HEROES`** tab in `MenuBookScene.ts`, wired selected character animations into `BootScene`, `TitleScene`, and `GameScene`, and added one-handed mobile horizontal **swipe-to-dash** (`|dx| >= 28px` within `200ms`).
   - Verified live (`50/50` HTTP 200, 0 console errors, Batik Uncle selection, reload persistence, active gameplay & mobile `390×844`) and **51/51 Vitest tests** + `tsc --noEmit && vite build` passed.
+
+---
+
+## 2026-11-29 — Task 008: Chaotic Malaysian Gameplay Pack (Hero Perks, VIP Orders, Rainstorm/Durian, Oyen Cat)
+- **Builder:** Gameplay Pack Builder (`self`) + Durian & Oyen Pixel Artist (`image-generator`)
+- **Critic:** Gameplay Pack QA Critic (`browser`, fresh context)
+- **Status:** Done (**PASS** after 1 HUD spacing fix cycle)
+- **Summary:**
+  - Added **Unique Hero Perks** (`CharacterSystem.ts`, `MenuBookScene.ts`, `GameScene.ts`): Hungry Kid (`-25% DASH CD`), Waiter Anep (`+20% TRAY WIDTH`), Batik Uncle (`+25% TARIK/FEVER`).
+  - Added **VIP Order Rush** (`VipOrderSystem.ts`): 16s kopitiam order slip with dish icons/progress, `+300` Tip Bonus, `+3` combo, and ElevenLabs `"Terima kasih! Tip besar!"` voice callout (`voice-tip.mp3`).
+  - Added **Hujan Lebat Monsoon Rainstorm** (`WeatherSystem.ts`: diagonal pixel rain streaks, sideways wind curve, `+50%` rain score bonus) & **Bouncing Musang King Durian** (`durian.png`, bounces once with `BOING!`, `+250 × multiplier`).
+  - Added **Cheeky Mamak Cat *Oyen*** (`oyen-sheet.png` + `sfx-meow.mp3`): trots across floor stealing dropped dishes, or dash past Oyen to pet it for `+2` combo & `+50` pts!
+  - **Critic Fix Cycle:** Fixed VIP Order header vertical clearance (`132×36`, `y = 11`), narrowed `"AMUK! ANGRY CHEF!"` banner (`192px`) for clean separation, and stacked `"HUJAN! +50%"` cleanly centered (`x = 212`) below `MAGNET`.
+  - Verified live (`50/50` HTTP 200, 0 console errors) and **59/59 Vitest tests** + `tsc --noEmit && vite build` passed.
