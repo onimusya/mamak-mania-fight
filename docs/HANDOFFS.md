@@ -85,3 +85,15 @@ Chronological record of completed tasks, subagent owners, critic verdicts, and c
   - Generated & sliced transparent 16-bit sprites for **Milo Dinosaur** (`milo-dino.png`) and **Kopi O** (`kopi-o.png`).
   - Implemented `PowerUpSystem.ts`: 5s Milo Dinosaur food magnet (golden-chocolate ring + HUD timer pill, never pulls hazards), rare Kopi O +1 heart heal when `lives < 3`, and 6s **Sambal Fever** (`2×` score bonus + glowing border + banner at 20-combo streak).
   - Verified live (`49/49` HTTP 200, 0 console errors, Milo Dinosaur & Kopi O observed in-game) and **38/38 Vitest tests** + `tsc --noEmit && vite build` passed.
+
+---
+
+## 2026-11-29 — Task 006: Mamak Menu Book, Achievements & Top-5 Arcade Leaderboard
+- **Builder:** Progression & Menu Book Builder (`self`)
+- **Critic:** Menu Book & Leaderboard QA Critic (`browser`, fresh context)
+- **Status:** Done (**PASS**)
+- **Summary:**
+  - Built `ProgressionSystem.ts` and extended `StorageSystem.ts` (100% backward compatible) for 11 collectible Malaysian dishes/drinks, 6 achievements (`ROTI MASTER`, `TARIK LEGEND`, `AMUK SURVIVOR`, `SAMBAL HERO`, `PASAR EXPLORER`, `MAMAK TAUKE`), and per-mode Top-5 arcade leaderboards with 3-letter initials.
+  - Built Stardew-style carved-wood `MenuBookScene.ts` (`DISHES`, `BADGES`, `TOP 5` tabs) accessible from `TitleScene` and `GameOverScene`.
+  - Wired in-run dish/stat tracking + badge unlock celebration toasts in `GameScene.ts` and interactive 3-letter arcade initials picker (`▲`/`▼` + keyboard A–Z + `SAVE`) on `GameOverScene.ts`.
+  - Verified live (`50/50` HTTP 200, 0 console errors, end-to-end Top-5 save & reload persistence, Desktop `1280×720` & Mobile `390×844`) and **45/45 Vitest tests** + `tsc --noEmit && vite build` passed.

@@ -14,6 +14,7 @@ import {
   MAGNET_PULL_RADIUS,
   PowerUpSystem,
 } from '../systems/PowerUpSystem';
+import { type AchievementDef, evaluateNewBadges } from '../systems/ProgressionSystem';
 import { ScoreSystem } from '../systems/ScoreSystem';
 import { shouldUnlockPasarMalam, storageSystem } from '../systems/StorageSystem';
 import {
@@ -139,6 +140,10 @@ export class GameScene extends Phaser.Scene {
   // Boss Warning Banner, Power-Up / Fever Visuals & Unlock Toast
   private bossBannerContainer!: Phaser.GameObjects.Container;
   private unlockToastContainer!: Phaser.GameObjects.Container;
+  private badgeToastContainer!: Phaser.GameObjects.Container;
+  private badgeToastText!: Phaser.GameObjects.Text;
+  private badgeToastQueue: AchievementDef[] = [];
+  private badgeToastShowing = false;
   private magnetRingGraphics!: Phaser.GameObjects.Graphics;
   private magnetHudContainer!: Phaser.GameObjects.Container;
   private magnetHudText!: Phaser.GameObjects.Text;
@@ -186,6 +191,8 @@ export class GameScene extends Phaser.Scene {
     this.pointerTargetX = 240;
     this.heartSprites = [];
     this.mobileHintText = undefined;
+    this.badgeToastQueue = [];
+    this.badgeToastShowing = false;
 
     // Ensure physics & tweens are active if coming from a paused restart
     this.physics.world.resume();
@@ -253,10 +260,16 @@ export class GameScene extends Phaser.Scene {
     this.setupBossBanner();
     this.setupPowerUpVisuals();
     this.setupUnlockToast();
+    this.setupBadgeToast();
     this.setupPauseModal();
     this.setupInput();
     this.syncHud();
     this.publishDebugState();
+
+    if (this.mode === 'pasar-malam') {
+      storageSystem.incrementStat('pasarMalamRuns');
+      this.checkProgressionBadges();
+    }
   }
 
   update(_time: number, delta: number): void {
@@ -460,6 +473,96 @@ export class GameScene extends Phaser.Scene {
     this.unlockToastContainer.add([panel, text]);
     this.unlockToastContainer.setVisible(false);
     this.unlockToastContainer.setAlpha(0);
+  }
+
+  private setupBadgeToast(): void {
+    this.badgeToastContainer = this.add.container(NATIVE_WIDTH / 2, 50).setDepth(35);
+    const panel = createWoodPanel(this, -132, -13, 264, 26, {
+      fillColor: PALETTE.pandanGreen,
+      frameColor: PALETTE.goldAccent,
+      highlightColor: 0xffe066,
+      shadowColor: PALETTE.woodDark,
+      rivets: true,
+    });
+    this.badgeToastText = this.add
+      .text(0, 0, 'BADGE: ROTI MASTER!', {
+        fontFamily: FONT_FAMILY,
+        fontSize: '7px',
+        color: PALETTE.hex.goldAccent,
+        stroke: PALETTE.hex.woodOutline,
+        strokeThickness: 3,
+      })
+      .setOrigin(0.5);
+
+    this.badgeToastContainer.add([panel, this.badgeToastText]);
+    this.badgeToastContainer.setVisible(false);
+    this.badgeToastContainer.setAlpha(0);
+  }
+
+  private checkProgressionBadges(): void {
+    const saveData = storageSystem.load();
+    const newlyUnlocked = evaluateNewBadges(saveData, this.scoreSystem.score);
+    if (newlyUnlocked.length === 0) {
+      return;
+    }
+
+    storageSystem.unlockBadges(newlyUnlocked.map((b) => b.id));
+    audioSystem.playUnlock();
+    this.badgeToastQueue.push(...newlyUnlocked);
+    this.flushBadgeToastQueue();
+  }
+
+  private flushBadgeToastQueue(): void {
+    if (this.badgeToastShowing || this.badgeToastQueue.length === 0) {
+      return;
+    }
+    const nextBadge = this.badgeToastQueue.shift();
+    if (!nextBadge) {
+      return;
+    }
+
+    this.badgeToastShowing = true;
+    this.badgeToastText.setText(`BADGE: ${nextBadge.title}!`);
+
+    const toastY =
+      this.bossVisualActive ||
+      this.powerUpSystem.isFeverActive() ||
+      this.unlockToastContainer.visible
+        ? 86
+        : 50;
+
+    this.tweens.killTweensOf(this.badgeToastContainer);
+    this.badgeToastContainer.setVisible(true);
+    this.badgeToastContainer.setAlpha(1);
+    this.badgeToastContainer.setY(toastY - 12);
+    this.badgeToastContainer.setScale(0.84);
+
+    this.tweens.add({
+      targets: this.badgeToastContainer,
+      y: toastY,
+      scale: 1,
+      duration: 210,
+      ease: 'Back.easeOut',
+    });
+
+    this.spawnBurst(NATIVE_WIDTH / 2 - 114, toastY, PALETTE.goldAccent, 6);
+    this.spawnBurst(NATIVE_WIDTH / 2 + 114, toastY, PALETTE.goldAccent, 6);
+
+    this.time.delayedCall(2600, () => {
+      if (!this.badgeToastContainer.active) return;
+      this.tweens.add({
+        targets: this.badgeToastContainer,
+        alpha: 0,
+        y: toastY - 10,
+        duration: 240,
+        ease: 'Quad.easeIn',
+        onComplete: () => {
+          this.badgeToastContainer.setVisible(false);
+          this.badgeToastShowing = false;
+          this.flushBadgeToastQueue();
+        },
+      });
+    });
   }
 
   private checkPasarMalamUnlock(): void {
@@ -835,6 +938,8 @@ export class GameScene extends Phaser.Scene {
   private onBossBarrageEnd(): void {
     audioSystem.setBossTempo(false);
     this.nextThrowAtMs = this.elapsedMs + 700;
+    storageSystem.incrementStat('bossWavesSurvived');
+    this.checkProgressionBadges();
 
     // Keep chef enraged (Frame 3 + steam + shake) until the warning banner finishes dismissing
     this.tweens.killTweensOf(this.bossBannerContainer);
@@ -1436,6 +1541,8 @@ export class GameScene extends Phaser.Scene {
 
     this.syncHud(result.combo > 0, tieredUp);
     this.checkPasarMalamUnlock();
+    storageSystem.incrementDishCount(def.key);
+    this.checkProgressionBadges();
   }
 
   private handleFoodCatch(item: Phaser.Physics.Arcade.Sprite, data: FallingItemData): void {
@@ -1489,10 +1596,14 @@ export class GameScene extends Phaser.Scene {
 
     this.syncHud(result.combo > 0, tieredUp);
     this.checkPasarMalamUnlock();
+    storageSystem.incrementDishCount(def.key);
+    this.checkProgressionBadges();
   }
 
   private onSambalFeverStart(): void {
     audioSystem.playVoiceFever();
+    storageSystem.incrementStat('feverTriggers');
+    this.checkProgressionBadges();
     this.cameras.main.shake(180, 0.006);
     this.cameras.main.flash(140, 255, 196, 56, false);
 

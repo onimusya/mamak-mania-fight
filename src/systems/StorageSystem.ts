@@ -1,14 +1,39 @@
 import type { GameMode } from '../types/game';
+import {
+  insertLeaderboardEntry,
+  MAX_LEADERBOARD_ENTRIES,
+  qualifiesForLeaderboard as qualifiesLeaderboardList,
+  sanitizeInitials,
+} from './ProgressionSystem';
 
 export interface StorageLike {
   getItem(key: string): string | null;
   setItem(key: string, value: string): void;
 }
 
+export interface LeaderboardEntry {
+  initials: string;
+  score: number;
+  timeSeconds: number;
+}
+
+export interface ProgressionStats {
+  bossWavesSurvived: number;
+  feverTriggers: number;
+  pasarMalamRuns: number;
+}
+
+export type ProgressionStatKey = keyof ProgressionStats;
+
 export interface SaveData {
   bestScores: Record<GameMode, number>;
   pasarMalamUnlocked: boolean;
   muted: boolean;
+  dishCounts: Record<string, number>;
+  stats: ProgressionStats;
+  unlockedBadges: string[];
+  leaderboards: Record<GameMode, LeaderboardEntry[]>;
+  lastInitials: string;
 }
 
 const STORAGE_KEY = 'mamak_mania_save_v1';
@@ -21,6 +46,18 @@ export function createDefaultSaveData(): SaveData {
     },
     pasarMalamUnlocked: false,
     muted: false,
+    dishCounts: {},
+    stats: {
+      bossWavesSurvived: 0,
+      feverTriggers: 0,
+      pasarMalamRuns: 0,
+    },
+    unlockedBadges: [],
+    leaderboards: {
+      mamak: [],
+      'pasar-malam': [],
+    },
+    lastInitials: 'AAA',
   };
 }
 
@@ -61,29 +98,14 @@ export class StorageSystem {
         return createDefaultSaveData();
       }
       const parsed = JSON.parse(raw) as Partial<SaveData>;
-      const defaults = createDefaultSaveData();
-      return {
-        bestScores: {
-          mamak: this.toSafeScore(parsed.bestScores?.mamak),
-          'pasar-malam': this.toSafeScore(parsed.bestScores?.['pasar-malam']),
-        },
-        pasarMalamUnlocked: Boolean(parsed.pasarMalamUnlocked ?? defaults.pasarMalamUnlocked),
-        muted: Boolean(parsed.muted ?? defaults.muted),
-      };
+      return this.normalize(parsed);
     } catch {
       return createDefaultSaveData();
     }
   }
 
   save(data: SaveData): void {
-    const normalized: SaveData = {
-      bestScores: {
-        mamak: this.toSafeScore(data.bestScores.mamak),
-        'pasar-malam': this.toSafeScore(data.bestScores['pasar-malam']),
-      },
-      pasarMalamUnlocked: Boolean(data.pasarMalamUnlocked),
-      muted: Boolean(data.muted),
-    };
+    const normalized = this.normalize(data);
 
     this.memoryFallback = this.clone(normalized);
     if (!this.storage) {
@@ -102,7 +124,7 @@ export class StorageSystem {
   }
 
   recordScore(mode: GameMode, score: number): { bestScore: number; isNewBest: boolean } {
-    const safeScore = this.toSafeScore(score);
+    const safeScore = this.toSafeNonNegativeInt(score);
     const data = this.load();
     const prevBest = data.bestScores[mode];
     const isNewBest = safeScore > prevBest;
@@ -140,7 +162,179 @@ export class StorageSystem {
     this.save(data);
   }
 
-  private toSafeScore(value: unknown): number {
+  getDishCounts(): Record<string, number> {
+    return { ...this.load().dishCounts };
+  }
+
+  incrementDishCount(key: string, amount = 1): SaveData {
+    const data = this.load();
+    const inc = this.toSafeNonNegativeInt(amount);
+    if (key && inc > 0) {
+      data.dishCounts[key] = (data.dishCounts[key] ?? 0) + inc;
+      this.save(data);
+    }
+    return data;
+  }
+
+  getStats(): ProgressionStats {
+    return { ...this.load().stats };
+  }
+
+  incrementStat(stat: ProgressionStatKey, amount = 1): SaveData {
+    const data = this.load();
+    const inc = this.toSafeNonNegativeInt(amount);
+    if (inc > 0) {
+      data.stats[stat] = (data.stats[stat] ?? 0) + inc;
+      this.save(data);
+    }
+    return data;
+  }
+
+  getUnlockedBadges(): string[] {
+    return [...this.load().unlockedBadges];
+  }
+
+  unlockBadges(badgeIds: readonly string[]): string[] {
+    if (badgeIds.length === 0) {
+      return [];
+    }
+    const data = this.load();
+    const newlyAdded: string[] = [];
+    for (const id of badgeIds) {
+      if (id && !data.unlockedBadges.includes(id)) {
+        data.unlockedBadges.push(id);
+        newlyAdded.push(id);
+      }
+    }
+    if (newlyAdded.length > 0) {
+      this.save(data);
+    }
+    return newlyAdded;
+  }
+
+  getLeaderboard(mode: GameMode): LeaderboardEntry[] {
+    return this.load().leaderboards[mode].map((entry) => ({ ...entry }));
+  }
+
+  qualifiesForLeaderboard(mode: GameMode, score: number): boolean {
+    return qualifiesLeaderboardList(this.load().leaderboards[mode], score);
+  }
+
+  addLeaderboardEntry(
+    mode: GameMode,
+    entry: LeaderboardEntry,
+  ): { entries: LeaderboardEntry[]; rank: number } {
+    const data = this.load();
+    const sanitizedEntry: LeaderboardEntry = {
+      initials: sanitizeInitials(entry.initials),
+      score: this.toSafeNonNegativeInt(entry.score),
+      timeSeconds: this.toSafeNonNegativeInt(entry.timeSeconds),
+    };
+
+    const nextEntries = insertLeaderboardEntry(data.leaderboards[mode], sanitizedEntry);
+    data.leaderboards[mode] = nextEntries;
+    data.lastInitials = sanitizedEntry.initials;
+    this.save(data);
+
+    const idx = nextEntries.findIndex(
+      (item) =>
+        item.initials === sanitizedEntry.initials &&
+        item.score === sanitizedEntry.score &&
+        item.timeSeconds === sanitizedEntry.timeSeconds,
+    );
+
+    return {
+      entries: nextEntries.map((item) => ({ ...item })),
+      rank: idx >= 0 ? idx + 1 : -1,
+    };
+  }
+
+  getLastInitials(): string {
+    return this.load().lastInitials;
+  }
+
+  setLastInitials(initials: string): void {
+    const data = this.load();
+    data.lastInitials = sanitizeInitials(initials);
+    this.save(data);
+  }
+
+  private normalize(parsed: Partial<SaveData> | null | undefined): SaveData {
+    const defaults = createDefaultSaveData();
+    if (!parsed || typeof parsed !== 'object') {
+      return defaults;
+    }
+
+    const dishCounts: Record<string, number> = {};
+    if (parsed.dishCounts && typeof parsed.dishCounts === 'object') {
+      for (const [k, v] of Object.entries(parsed.dishCounts)) {
+        const safeCount = this.toSafeNonNegativeInt(v);
+        if (k && safeCount > 0) {
+          dishCounts[k] = safeCount;
+        }
+      }
+    }
+
+    const unlockedSet = new Set<string>();
+    if (Array.isArray(parsed.unlockedBadges)) {
+      for (const id of parsed.unlockedBadges) {
+        if (typeof id === 'string' && id.trim().length > 0) {
+          unlockedSet.add(id);
+        }
+      }
+    }
+
+    return {
+      bestScores: {
+        mamak: this.toSafeNonNegativeInt(parsed.bestScores?.mamak),
+        'pasar-malam': this.toSafeNonNegativeInt(parsed.bestScores?.['pasar-malam']),
+      },
+      pasarMalamUnlocked: Boolean(parsed.pasarMalamUnlocked ?? defaults.pasarMalamUnlocked),
+      muted: Boolean(parsed.muted ?? defaults.muted),
+      dishCounts,
+      stats: {
+        bossWavesSurvived: this.toSafeNonNegativeInt(parsed.stats?.bossWavesSurvived),
+        feverTriggers: this.toSafeNonNegativeInt(parsed.stats?.feverTriggers),
+        pasarMalamRuns: this.toSafeNonNegativeInt(parsed.stats?.pasarMalamRuns),
+      },
+      unlockedBadges: Array.from(unlockedSet),
+      leaderboards: {
+        mamak: this.normalizeLeaderboard(parsed.leaderboards?.mamak),
+        'pasar-malam': this.normalizeLeaderboard(parsed.leaderboards?.['pasar-malam']),
+      },
+      lastInitials:
+        typeof parsed.lastInitials === 'string' && parsed.lastInitials.trim().length > 0
+          ? sanitizeInitials(parsed.lastInitials)
+          : defaults.lastInitials,
+    };
+  }
+
+  private normalizeLeaderboard(raw: unknown): LeaderboardEntry[] {
+    if (!Array.isArray(raw)) {
+      return [];
+    }
+    const valid: LeaderboardEntry[] = [];
+    for (const item of raw) {
+      if (!item || typeof item !== 'object') {
+        continue;
+      }
+      const candidate = item as Partial<LeaderboardEntry>;
+      const score = this.toSafeNonNegativeInt(candidate.score);
+      if (score <= 0) {
+        continue;
+      }
+      valid.push({
+        initials: sanitizeInitials(typeof candidate.initials === 'string' ? candidate.initials : 'AAA'),
+        score,
+        timeSeconds: this.toSafeNonNegativeInt(candidate.timeSeconds),
+      });
+    }
+    return valid
+      .sort((a, b) => (b.score !== a.score ? b.score - a.score : b.timeSeconds - a.timeSeconds))
+      .slice(0, MAX_LEADERBOARD_ENTRIES);
+  }
+
+  private toSafeNonNegativeInt(value: unknown): number {
     if (typeof value !== 'number' || !Number.isFinite(value) || value < 0) {
       return 0;
     }
@@ -155,6 +349,18 @@ export class StorageSystem {
       },
       pasarMalamUnlocked: data.pasarMalamUnlocked,
       muted: data.muted,
+      dishCounts: { ...data.dishCounts },
+      stats: {
+        bossWavesSurvived: data.stats.bossWavesSurvived,
+        feverTriggers: data.stats.feverTriggers,
+        pasarMalamRuns: data.stats.pasarMalamRuns,
+      },
+      unlockedBadges: [...data.unlockedBadges],
+      leaderboards: {
+        mamak: data.leaderboards.mamak.map((e) => ({ ...e })),
+        'pasar-malam': data.leaderboards['pasar-malam'].map((e) => ({ ...e })),
+      },
+      lastInitials: data.lastInitials,
     };
   }
 }

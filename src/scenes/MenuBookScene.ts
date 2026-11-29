@@ -1,0 +1,547 @@
+import Phaser from 'phaser';
+import { audioSystem } from '../systems/AudioSystem';
+import {
+  ACHIEVEMENTS,
+  COLLECTIBLE_DISHES,
+  getAchievementProgress,
+  MAX_LEADERBOARD_ENTRIES,
+} from '../systems/ProgressionSystem';
+import { storageSystem } from '../systems/StorageSystem';
+import {
+  FONT_FAMILY,
+  formatTimeMMSS,
+  type GameMode,
+  NATIVE_HEIGHT,
+  NATIVE_WIDTH,
+  PALETTE,
+  setDebugState,
+} from '../types/game';
+import {
+  createWoodButton,
+  createWoodPanel,
+  drawStarburstBadge,
+  type WoodButtonHandle,
+} from '../ui/WoodPanel';
+
+export type MenuBookTab = 'dishes' | 'badges' | 'top5';
+
+export interface MenuBookInitData {
+  tab?: MenuBookTab;
+  mode?: GameMode;
+}
+
+export class MenuBookScene extends Phaser.Scene {
+  private activeTab: MenuBookTab = 'dishes';
+  private leaderboardMode: GameMode = 'mamak';
+  private tabButtons: Record<MenuBookTab, WoodButtonHandle> | null = null;
+  private contentContainer?: Phaser.GameObjects.Container;
+  private leaving = false;
+
+  constructor() {
+    super('MenuBookScene');
+  }
+
+  init(data?: MenuBookInitData): void {
+    this.activeTab = data?.tab ?? 'dishes';
+    this.leaderboardMode = data?.mode ?? 'mamak';
+    this.leaving = false;
+    this.tabButtons = null;
+  }
+
+  create(): void {
+    audioSystem.stopBgm();
+
+    setDebugState({
+      scene: 'MenuBookScene',
+      mode: this.leaderboardMode,
+      paused: false,
+      muted: audioSystem.isMuted(),
+      pasarMalamUnlocked: storageSystem.isPasarMalamUnlocked(),
+    });
+
+    // Day Mamak background + warm dark espresso vignette
+    this.add.image(0, 0, 'bg-mamak-day').setOrigin(0, 0).setDepth(0);
+    const vignette = this.add.graphics().setDepth(1);
+    vignette.fillStyle(PALETTE.woodOutline, 0.62);
+    vignette.fillRect(0, 0, NATIVE_WIDTH, NATIVE_HEIGHT);
+
+    // Main Stardew carved-wood & parchment Menu Book ledger
+    createWoodPanel(this, 24, 24, 432, 224, {
+      fillColor: PALETTE.parchment,
+      rivets: true,
+    }).setDepth(10);
+
+    // Subtle header divider line
+    const divider = this.add.graphics().setDepth(11);
+    divider.fillStyle(PALETTE.woodMid, 0.7);
+    divider.fillRect(34, 58, 412, 2);
+
+    // BACK button (top-right inside ledger)
+    createWoodButton(this, {
+      x: 414,
+      y: 43,
+      width: 56,
+      height: 20,
+      label: 'BACK',
+      fontSize: 7,
+      variant: 'chili',
+      depth: 15,
+      onClick: () => this.goBack(),
+    });
+
+    // Content container (rebuilt on tab/mode switch)
+    this.contentContainer = this.add.container(0, 0).setDepth(12);
+
+    this.renderTabs();
+    this.renderTabContent();
+
+    this.input.keyboard?.on('keydown-ESC', () => this.goBack());
+  }
+
+  private renderTabs(): void {
+    if (this.tabButtons) {
+      this.tabButtons.dishes.container.destroy();
+      this.tabButtons.badges.container.destroy();
+      this.tabButtons.top5.container.destroy();
+    }
+
+    const makeTab = (tab: MenuBookTab, x: number, label: string): WoodButtonHandle =>
+      createWoodButton(this, {
+        x,
+        y: 43,
+        width: 82,
+        height: 22,
+        label,
+        fontSize: 7,
+        variant: this.activeTab === tab ? 'gold' : 'wood',
+        depth: 15,
+        onClick: () => {
+          if (this.activeTab === tab) return;
+          this.activeTab = tab;
+          this.renderTabs();
+          this.renderTabContent();
+        },
+      });
+
+    this.tabButtons = {
+      dishes: makeTab('dishes', 78, 'DISHES'),
+      badges: makeTab('badges', 166, 'BADGES'),
+      top5: makeTab('top5', 254, 'TOP 5'),
+    };
+  }
+
+  private renderTabContent(): void {
+    if (!this.contentContainer) return;
+    this.contentContainer.removeAll(true);
+
+    if (this.activeTab === 'dishes') {
+      this.renderDishesTab(this.contentContainer);
+    } else if (this.activeTab === 'badges') {
+      this.renderBadgesTab(this.contentContainer);
+    } else {
+      this.renderTop5Tab(this.contentContainer);
+    }
+  }
+
+  private renderDishesTab(parent: Phaser.GameObjects.Container): void {
+    const saveData = storageSystem.load();
+    const collectedCount = COLLECTIBLE_DISHES.filter(
+      (dish) => (saveData.dishCounts[dish.key] ?? 0) > 0,
+    ).length;
+
+    parent.add(
+      this.add
+        .text(38, 68, 'MAMAK & PASAR MENU', {
+          fontFamily: FONT_FAMILY,
+          fontSize: '7px',
+          color: PALETTE.hex.woodDark,
+        })
+        .setOrigin(0, 0.5),
+    );
+
+    parent.add(
+      this.add
+        .text(442, 68, `COLLECTED: ${collectedCount}/${COLLECTIBLE_DISHES.length}`, {
+          fontFamily: FONT_FAMILY,
+          fontSize: '7px',
+          color:
+            collectedCount === COLLECTIBLE_DISHES.length
+              ? PALETTE.hex.pandanGreen
+              : PALETTE.hex.woodDark,
+        })
+        .setOrigin(1, 0.5),
+    );
+
+    const startX = 36;
+    const startY = 78;
+    const cols = 4;
+    const cellW = 98;
+    const cellH = 49;
+    const gapX = 5;
+    const gapY = 5;
+
+    const g = this.add.graphics();
+    parent.add(g);
+
+    COLLECTIBLE_DISHES.forEach((dish, idx) => {
+      const col = idx % cols;
+      const row = Math.floor(idx / cols);
+      const cx = startX + col * (cellW + gapX);
+      const cy = startY + row * (cellH + gapY);
+      const count = saveData.dishCounts[dish.key] ?? 0;
+      const discovered = count > 0;
+
+      g.fillStyle(discovered ? 0xfbf0d9 : PALETTE.parchmentShade, 1);
+      g.fillRect(cx, cy, cellW, cellH);
+      g.lineStyle(1, discovered ? PALETTE.woodMid : 0xb89b72, 0.9);
+      g.strokeRect(cx, cy, cellW, cellH);
+
+      const icon = this.add.image(cx + Math.round(cellW / 2), cy + 19, dish.key);
+      icon.setDisplaySize(22, 22);
+      if (!discovered) {
+        icon.setTint(PALETTE.woodOutline);
+        icon.setAlpha(0.45);
+      }
+      parent.add(icon);
+
+      if (discovered) {
+        parent.add(
+          this.add
+            .text(cx + cellW - 4, cy + 7, `x${count}`, {
+              fontFamily: FONT_FAMILY,
+              fontSize: '6px',
+              color: PALETTE.hex.pandanGreen,
+            })
+            .setOrigin(1, 0.5),
+        );
+      }
+
+      parent.add(
+        this.add
+          .text(cx + Math.round(cellW / 2), cy + 40, discovered ? dish.name : '???', {
+            fontFamily: FONT_FAMILY,
+            fontSize: '5px',
+            color: discovered ? PALETTE.hex.woodOutline : PALETTE.hex.woodMid,
+          })
+          .setOrigin(0.5),
+      );
+    });
+
+    // 12th decorative slot in 4x3 grid
+    const emptyX = startX + 3 * (cellW + gapX);
+    const emptyY = startY + 2 * (cellH + gapY);
+    g.fillStyle(PALETTE.parchmentShade, 0.55);
+    g.fillRect(emptyX, emptyY, cellW, cellH);
+    g.lineStyle(1, 0xb89b72, 0.5);
+    g.strokeRect(emptyX, emptyY, cellW, cellH);
+
+    parent.add(
+      this.add
+        .text(emptyX + Math.round(cellW / 2), emptyY + 24, 'CATCH ALL\n11 DISHES!', {
+          fontFamily: FONT_FAMILY,
+          fontSize: '6px',
+          color: PALETTE.hex.woodMid,
+          align: 'center',
+          lineSpacing: 4,
+        })
+        .setOrigin(0.5),
+    );
+  }
+
+  private renderBadgesTab(parent: Phaser.GameObjects.Container): void {
+    const saveData = storageSystem.load();
+    const earnedCount = ACHIEVEMENTS.filter(
+      (def) => getAchievementProgress(def, saveData).unlocked,
+    ).length;
+
+    parent.add(
+      this.add
+        .text(38, 68, 'MAMAK ACHIEVEMENTS', {
+          fontFamily: FONT_FAMILY,
+          fontSize: '7px',
+          color: PALETTE.hex.woodDark,
+        })
+        .setOrigin(0, 0.5),
+    );
+
+    parent.add(
+      this.add
+        .text(442, 68, `UNLOCKED: ${earnedCount}/${ACHIEVEMENTS.length}`, {
+          fontFamily: FONT_FAMILY,
+          fontSize: '7px',
+          color:
+            earnedCount === ACHIEVEMENTS.length
+              ? PALETTE.hex.pandanGreen
+              : PALETTE.hex.woodDark,
+        })
+        .setOrigin(1, 0.5),
+    );
+
+    const startX = 36;
+    const startY = 78;
+    const cols = 2;
+    const cardW = 200;
+    const cardH = 49;
+    const gapX = 8;
+    const gapY = 5;
+
+    const g = this.add.graphics();
+    parent.add(g);
+
+    ACHIEVEMENTS.forEach((def, idx) => {
+      const col = idx % cols;
+      const row = Math.floor(idx / cols);
+      const cx = startX + col * (cardW + gapX);
+      const cy = startY + row * (cardH + gapY);
+      const progress = getAchievementProgress(def, saveData);
+
+      // Card background
+      g.fillStyle(progress.unlocked ? 0xfff3c4 : PALETTE.parchmentShade, 1);
+      g.fillRect(cx, cy, cardW, cardH);
+      g.lineStyle(1, progress.unlocked ? PALETTE.goldAccent : PALETTE.woodMid, 1);
+      g.strokeRect(cx, cy, cardW, cardH);
+
+      // Badge emblem on left
+      const iconX = cx + 22;
+      const iconY = cy + 24;
+      if (progress.unlocked) {
+        drawStarburstBadge(
+          g,
+          iconX,
+          iconY,
+          12,
+          PALETTE.goldAccent,
+          PALETTE.woodOutline,
+          PALETTE.pandanGreen,
+        );
+        // Crisp pixel checkmark inside golden badge
+        g.fillStyle(PALETTE.woodOutline, 1);
+        g.fillRect(iconX - 4, iconY, 2, 2);
+        g.fillRect(iconX - 2, iconY + 2, 2, 2);
+        g.fillRect(iconX, iconY, 2, 2);
+        g.fillRect(iconX + 2, iconY - 2, 2, 2);
+        g.fillRect(iconX + 4, iconY - 4, 2, 2);
+      } else {
+        drawStarburstBadge(g, iconX, iconY, 11, 0xcab596, PALETTE.woodMid);
+        parent.add(
+          this.add
+            .text(iconX, iconY, '?', {
+              fontFamily: FONT_FAMILY,
+              fontSize: '7px',
+              color: PALETTE.hex.woodDark,
+            })
+            .setOrigin(0.5),
+        );
+      }
+
+      // Badge title
+      parent.add(
+        this.add
+          .text(cx + 42, cy + 12, def.title, {
+            fontFamily: FONT_FAMILY,
+            fontSize: '7px',
+            color: progress.unlocked ? PALETTE.hex.woodOutline : PALETTE.hex.woodDark,
+          })
+          .setOrigin(0, 0.5),
+      );
+
+      // Requirement text
+      parent.add(
+        this.add
+          .text(cx + 42, cy + 25, def.description, {
+            fontFamily: FONT_FAMILY,
+            fontSize: '5px',
+            color: PALETTE.hex.woodMid,
+          })
+          .setOrigin(0, 0.5),
+      );
+
+      // Unlocked label OR progress counter + mini bar
+      if (progress.unlocked) {
+        parent.add(
+          this.add
+            .text(cx + 42, cy + 38, 'UNLOCKED!', {
+              fontFamily: FONT_FAMILY,
+              fontSize: '6px',
+              color: PALETTE.hex.pandanGreen,
+            })
+            .setOrigin(0, 0.5),
+        );
+      } else {
+        parent.add(
+          this.add
+            .text(cx + 42, cy + 38, `${progress.current}/${progress.target}`, {
+              fontFamily: FONT_FAMILY,
+              fontSize: '6px',
+              color: PALETTE.hex.woodDark,
+            })
+            .setOrigin(0, 0.5),
+        );
+
+        const barX = cx + 112;
+        const barY = cy + 35;
+        const barW = 78;
+        const barH = 6;
+        const ratio = Math.min(1, progress.target > 0 ? progress.current / progress.target : 0);
+        g.fillStyle(PALETTE.woodOutline, 0.7);
+        g.fillRect(barX, barY, barW, barH);
+        g.fillStyle(0xd8c196, 1);
+        g.fillRect(barX + 1, barY + 1, barW - 2, barH - 2);
+        if (ratio > 0) {
+          g.fillStyle(PALETTE.goldAccent, 1);
+          g.fillRect(barX + 1, barY + 1, Math.max(2, Math.round((barW - 2) * ratio)), barH - 2);
+        }
+      }
+    });
+  }
+
+  private renderTop5Tab(parent: Phaser.GameObjects.Container): void {
+    // Mode toggle buttons
+    const mamakBtn = createWoodButton(this, {
+      x: 158,
+      y: 74,
+      width: 124,
+      height: 20,
+      label: 'MAMAK STALL',
+      fontSize: 7,
+      variant: this.leaderboardMode === 'mamak' ? 'pandan' : 'wood',
+      onClick: () => {
+        if (this.leaderboardMode === 'mamak') return;
+        this.leaderboardMode = 'mamak';
+        this.renderTabContent();
+      },
+    });
+
+    const pasarBtn = createWoodButton(this, {
+      x: 322,
+      y: 74,
+      width: 124,
+      height: 20,
+      label: 'PASAR MALAM',
+      fontSize: 7,
+      variant: this.leaderboardMode === 'pasar-malam' ? 'pasar' : 'wood',
+      onClick: () => {
+        if (this.leaderboardMode === 'pasar-malam') return;
+        this.leaderboardMode = 'pasar-malam';
+        this.renderTabContent();
+      },
+    });
+
+    parent.add([mamakBtn.container, pasarBtn.container]);
+
+    // Table container frame
+    const tableX = 40;
+    const tableY = 92;
+    const tableW = 400;
+    const tableH = 142;
+
+    const g = this.add.graphics();
+    g.fillStyle(PALETTE.parchmentShade, 1);
+    g.fillRect(tableX, tableY, tableW, tableH);
+    g.lineStyle(1, PALETTE.woodMid, 1);
+    g.strokeRect(tableX, tableY, tableW, tableH);
+
+    // Table header bar
+    g.fillStyle(PALETTE.woodDark, 1);
+    g.fillRect(tableX + 1, tableY + 1, tableW - 2, 20);
+    parent.add(g);
+
+    const headerY = tableY + 11;
+    const headers: Array<{ x: number; text: string; originX: number }> = [
+      { x: tableX + 34, text: 'RANK', originX: 0.5 },
+      { x: tableX + 132, text: 'NAME', originX: 0.5 },
+      { x: tableX + 276, text: 'SCORE', originX: 1 },
+      { x: tableX + 378, text: 'TIME', originX: 1 },
+    ];
+
+    for (const h of headers) {
+      parent.add(
+        this.add
+          .text(h.x, headerY, h.text, {
+            fontFamily: FONT_FAMILY,
+            fontSize: '7px',
+            color: PALETTE.hex.goldAccent,
+          })
+          .setOrigin(h.originX, 0.5),
+      );
+    }
+
+    const entries = storageSystem.getLeaderboard(this.leaderboardMode);
+
+    for (let i = 0; i < MAX_LEADERBOARD_ENTRIES; i++) {
+      const rowTop = tableY + 22 + i * 24;
+      const rowCenterY = rowTop + 12;
+      const entry = entries[i];
+
+      if (i % 2 === 0) {
+        g.fillStyle(0xf6e7c8, 0.65);
+        g.fillRect(tableX + 2, rowTop, tableW - 4, 22);
+      }
+
+      const rankColor =
+        i === 0 && entry
+          ? PALETTE.hex.chiliRed
+          : entry
+            ? PALETTE.hex.woodOutline
+            : PALETTE.hex.woodMid;
+      const valueColor = entry ? PALETTE.hex.woodOutline : PALETTE.hex.woodMid;
+
+      parent.add(
+        this.add
+          .text(tableX + 34, rowCenterY, `#${i + 1}`, {
+            fontFamily: FONT_FAMILY,
+            fontSize: '8px',
+            color: rankColor,
+          })
+          .setOrigin(0.5),
+      );
+
+      parent.add(
+        this.add
+          .text(tableX + 132, rowCenterY, entry ? entry.initials : '---', {
+            fontFamily: FONT_FAMILY,
+            fontSize: '8px',
+            color: valueColor,
+          })
+          .setOrigin(0.5),
+      );
+
+      parent.add(
+        this.add
+          .text(
+            tableX + 276,
+            rowCenterY,
+            entry ? String(entry.score).padStart(5, '0') : '-----',
+            {
+              fontFamily: FONT_FAMILY,
+              fontSize: '8px',
+              color: valueColor,
+            },
+          )
+          .setOrigin(1, 0.5),
+      );
+
+      parent.add(
+        this.add
+          .text(
+            tableX + 378,
+            rowCenterY,
+            entry ? formatTimeMMSS(entry.timeSeconds) : '--:--',
+            {
+              fontFamily: FONT_FAMILY,
+              fontSize: '8px',
+              color: valueColor,
+            },
+          )
+          .setOrigin(1, 0.5),
+      );
+    }
+  }
+
+  private goBack(): void {
+    if (this.leaving) return;
+    this.leaving = true;
+    audioSystem.unlock();
+    this.scene.start('TitleScene');
+  }
+}

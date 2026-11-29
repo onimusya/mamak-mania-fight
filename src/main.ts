@@ -2,6 +2,7 @@ import Phaser from 'phaser';
 import { BootScene } from './scenes/BootScene';
 import { GameOverScene } from './scenes/GameOverScene';
 import { GameScene } from './scenes/GameScene';
+import { MenuBookScene } from './scenes/MenuBookScene';
 import { TitleScene } from './scenes/TitleScene';
 import { NATIVE_HEIGHT, NATIVE_WIDTH, setDebugState } from './types/game';
 
@@ -41,7 +42,7 @@ const config: Phaser.Types.Core.GameConfig = {
       debug: false,
     },
   },
-  scene: [BootScene, TitleScene, GameScene, GameOverScene],
+  scene: [BootScene, TitleScene, MenuBookScene, GameScene, GameOverScene],
 };
 
 new Phaser.Game(config);

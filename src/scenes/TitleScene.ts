@@ -144,6 +144,24 @@ export class TitleScene extends Phaser.Scene {
       .setOrigin(0.5)
       .setDepth(11);
 
+    // Compact top-left carved-wood MENU button (Menu Book, Badges & Top 5)
+    createWoodButton(this, {
+      x: 44,
+      y: 20,
+      width: 68,
+      height: 22,
+      label: 'MENU',
+      fontSize: 7,
+      variant: 'gold',
+      depth: 14,
+      onClick: () => {
+        if (this.started) return;
+        this.started = true;
+        audioSystem.unlock();
+        this.scene.start('MenuBookScene', { tab: 'dishes' });
+      },
+    });
+
     // Compact top-right Audio Mute/Unmute wood button
     this.muteButton = createWoodButton(this, {
       x: 440,
