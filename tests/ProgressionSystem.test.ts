@@ -26,8 +26,8 @@ function createMemoryStorage(): StorageLike {
 }
 
 describe('ProgressionSystem helpers', () => {
-  it('defines all 11 collectible dishes and 6 achievements', () => {
-    expect(COLLECTIBLE_DISHES).toHaveLength(11);
+  it('defines all 14 collectible dishes and 6 achievements', () => {
+    expect(COLLECTIBLE_DISHES).toHaveLength(14);
     const keys = COLLECTIBLE_DISHES.map((d) => d.key);
     expect(keys).toEqual([
       'roti-canai',
@@ -41,6 +41,9 @@ describe('ProgressionSystem helpers', () => {
       'apam-balik',
       'cendol',
       'keropok-lekor',
+      'kuih-lapis',
+      'roti-tissue',
+      'char-kway-teow',
     ]);
     expect(ACHIEVEMENTS).toHaveLength(6);
   });

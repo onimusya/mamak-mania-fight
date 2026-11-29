@@ -20,6 +20,7 @@ export interface RunSummary {
   elapsedSeconds: number;
   pasarMalamUnlocked: boolean;
   newlyUnlockedPasarMalam: boolean;
+  levelReached?: number;
 }
 
 export interface MamakDebugState {
@@ -44,6 +45,8 @@ export interface MamakDebugState {
   raining?: boolean;
   vipOrderActive?: boolean;
   oyenActive?: boolean;
+  level?: number;
+  chefName?: string;
 }
 
 declare global {
@@ -144,8 +147,55 @@ export const DURIAN_DEF: FoodDefinition = {
   gravityScale: 0.96,
 };
 
+export const KUIH_LAPIS_DEF: FoodDefinition = {
+  key: 'kuih-lapis',
+  label: 'Kuih Lapis',
+  points: 45,
+  kind: 'food',
+  bonusCombo: 0,
+  gravityScale: 0.78,
+};
+
+export const ROTI_TISSUE_DEF: FoodDefinition = {
+  key: 'roti-tissue',
+  label: 'Roti Tissue',
+  points: 65,
+  kind: 'food',
+  bonusCombo: 0,
+  gravityScale: 1.18,
+};
+
+export const CHAR_KWAY_TEOW_DEF: FoodDefinition = {
+  key: 'char-kway-teow',
+  label: 'Char Kway Teow',
+  points: 80,
+  kind: 'food',
+  bonusCombo: 0,
+  gravityScale: 1.0,
+};
+
+export const LEVEL_EXTRA_FOODS: readonly FoodDefinition[] = [
+  KUIH_LAPIS_DEF,
+  ROTI_TISSUE_DEF,
+  CHAR_KWAY_TEOW_DEF,
+];
+
 export function getFoodsForMode(mode: GameMode): readonly FoodDefinition[] {
   return mode === 'pasar-malam' ? PASAR_MALAM_FOODS : MAMAK_FOODS;
+}
+
+export function getFoodsForModeAndLevel(mode: GameMode, level: number): FoodDefinition[] {
+  const foods: FoodDefinition[] = [...getFoodsForMode(mode)];
+  if (level >= 2) {
+    foods.push(KUIH_LAPIS_DEF);
+  }
+  if (level >= 3) {
+    foods.push(ROTI_TISSUE_DEF);
+  }
+  if (level >= 4) {
+    foods.push(CHAR_KWAY_TEOW_DEF);
+  }
+  return foods;
 }
 
 export function getHazardForMode(mode: GameMode): FoodDefinition {

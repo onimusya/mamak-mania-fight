@@ -135,3 +135,15 @@ Chronological record of completed tasks, subagent owners, critic verdicts, and c
   - Built `StoryIntroScene.ts`: mode-matched backdrop, bobbing food/hazard showcase stage, Stardew carved-wood & parchment bottom dialogue box with animated portrait frame (Chef, Selected Hero, Angry Chef), typewriter text, `NEXT >` → `MAKAN!`, and `SKIP >>` (`Space`/`Enter`/`Esc` + tap).
   - Integrated auto-intro on first run per mode + top-left `STORY` replay button stacked cleanly beneath `MENU` on `TitleScene.ts`.
   - Verified live (`49/49` HTTP 200, 0 console errors, Desktop `1280×720` & Mobile `390×844`) and **64/64 Vitest tests** + `tsc --noEmit && vite build` passed.
+
+---
+
+## 2026-11-29 — Task 010: Seamless Mid-Run Leveling, 4 Malaysian Chefs & 3 New Dishes
+- **Builder:** Leveling & 4-Chef Pack Builder (`self`) + Pixel Artists (`image-generator`)
+- **Critic:** Leveling & 4-Chef QA Critic (`browser`, fresh context)
+- **Status:** Done (**PASS** — 0 visual defects)
+- **Summary:**
+  - Generated & sliced 3 new 4-frame Chef sprite sheets (**Makcik Leha** `chef-leha-sheet.png`, **Chef Raju** `chef-raju-sheet.png`, **Master Sifu Ah Chong** `chef-sifu-sheet.png`) and 3 new Malaysian dishes (**Kuih Lapis**, **Roti Tissue**, **Char Kway Teow**).
+  - Built `LevelSystem.ts` (`LV. 1` → `LV. 2` @ 400 pts / 28s → `LV. 3` @ 1,000 pts / 60s → `LV. 4` @ 1,800 pts / 95s → endless `LV. 5+` every +1,000 pts / +45s) with distinct throw cadence, opposite-arc double-tosses, spread scaling, and fiery wok-hei ember trails.
+  - Added compact golden `LV. X` HUD badge, celebratory carved-wood Level-Up banner + wok-smoke Chef swap behind counter, `LEVEL REACHED` on `GameOverScene`, and expanded `MenuBookScene` `DISHES` tab to a clean 5×3 grid (14 dishes).
+  - Verified live (`49/49` HTTP 200, 0 console errors, `LV.1` → `LV.2` Makcik Leha + Kuih Lapis → `LV.3` verified) and **68/68 Vitest tests** + `tsc --noEmit && vite build` passed.

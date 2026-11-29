@@ -370,4 +370,29 @@ if (Test-Path "$root\assets\sprites\oyen-sheet-raw.jpg") {
     Copy-Item "$root\public\assets\sprites\oyen-sheet.png" "$root\assets\sprites\oyen-sheet.png" -Force
 }
 
+if (Test-Path "$root\assets\sprites\chef-leha-sheet-raw.jpg") {
+    Write-Host "Processing chef-leha-sheet (4 frames @ 48x64, smart valley split)..."
+    [SpriteProcessor]::ProcessHorizontalSheetSmart("$root\assets\sprites\chef-leha-sheet-raw.jpg", 4, 48, 64, $true, "$root\public\assets\sprites\chef-leha-sheet.png")
+    Copy-Item "$root\public\assets\sprites\chef-leha-sheet.png" "$root\assets\sprites\chef-leha-sheet.png" -Force
+}
+
+if (Test-Path "$root\assets\sprites\chef-raju-sheet-raw.jpg") {
+    Write-Host "Processing chef-raju-sheet (4 frames @ 48x64, smart valley split)..."
+    [SpriteProcessor]::ProcessHorizontalSheetSmart("$root\assets\sprites\chef-raju-sheet-raw.jpg", 4, 48, 64, $true, "$root\public\assets\sprites\chef-raju-sheet.png")
+    Copy-Item "$root\public\assets\sprites\chef-raju-sheet.png" "$root\assets\sprites\chef-raju-sheet.png" -Force
+}
+
+if (Test-Path "$root\assets\sprites\chef-sifu-sheet-raw.jpg") {
+    Write-Host "Processing chef-sifu-sheet (4 frames @ 48x64, smart valley split)..."
+    [SpriteProcessor]::ProcessHorizontalSheetSmart("$root\assets\sprites\chef-sifu-sheet-raw.jpg", 4, 48, 64, $true, "$root\public\assets\sprites\chef-sifu-sheet.png")
+    Copy-Item "$root\public\assets\sprites\chef-sifu-sheet.png" "$root\assets\sprites\chef-sifu-sheet.png" -Force
+}
+
+if (Test-Path "$root\assets\sprites\new-dishes-sheet-raw.jpg") {
+    Write-Host "Processing new-dishes-sheet (3x1 grid @ 28x28, border flood-fill)..."
+    $newDishNames = @("kuih-lapis", "roti-tissue", "char-kway-teow")
+    [SpriteProcessor]::ProcessItemsGrid("$root\assets\sprites\new-dishes-sheet-raw.jpg", 3, 1, 28, 28, $newDishNames, "$root\public\assets\sprites", "$root\public\assets\sprites\new-dishes-sheet.png")
+    Copy-Item "$root\public\assets\sprites\new-dishes-sheet.png" "$root\assets\sprites\new-dishes-sheet.png" -Force
+}
+
 Write-Host "All assets processed successfully!"

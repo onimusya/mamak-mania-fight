@@ -10,6 +10,11 @@ import {
   getThrowIntervalMs,
 } from '../systems/DifficultySystem';
 import {
+  type ChefKey,
+  computeLevelForProgress,
+  getLevelConfig,
+} from '../systems/LevelSystem';
+import {
   canSpawnKopiO,
   canSpawnMiloDino,
   MAGNET_PULL_RADIUS,
@@ -33,7 +38,7 @@ import {
   type FoodDefinition,
   formatTimeMMSS,
   type GameMode,
-  getFoodsForMode,
+  getFoodsForModeAndLevel,
   getHazardForMode,
   KOPI_O_DEF,
   MILO_DINO_DEF,
@@ -102,6 +107,8 @@ export class GameScene extends Phaser.Scene {
   private weatherSystem!: WeatherSystem;
 
   private chef!: Phaser.GameObjects.Sprite;
+  private currentLevel = 1;
+  private activeChefKey: ChefKey = 'chef';
   private chefY = MAMAK_CHEF_Y;
   private throwOriginY = MAMAK_THROW_ORIGIN_Y;
   private chefBaseX = 240;
@@ -158,6 +165,8 @@ export class GameScene extends Phaser.Scene {
   private comboBadgeContainer!: Phaser.GameObjects.Container;
   private comboBadgeBg!: Phaser.GameObjects.Graphics;
   private comboBadgeText!: Phaser.GameObjects.Text;
+  private levelBadgeContainer!: Phaser.GameObjects.Container;
+  private levelBadgeText!: Phaser.GameObjects.Text;
   private soundButton!: WoodButtonHandle;
   private pauseButton!: WoodButtonHandle;
   private dashBarBg!: Phaser.GameObjects.Graphics;
@@ -165,8 +174,11 @@ export class GameScene extends Phaser.Scene {
   private dashButton!: WoodButtonHandle;
   private mobileHintText?: Phaser.GameObjects.Text;
 
-  // Boss Warning Banner, Power-Up / Fever Visuals & Unlock Toast
+  // Boss Warning Banner, Level-Up Banner, Power-Up / Fever Visuals & Unlock Toast
   private bossBannerContainer!: Phaser.GameObjects.Container;
+  private levelUpBannerContainer!: Phaser.GameObjects.Container;
+  private levelUpTitleText!: Phaser.GameObjects.Text;
+  private levelUpSubText!: Phaser.GameObjects.Text;
   private unlockToastContainer!: Phaser.GameObjects.Container;
   private badgeToastContainer!: Phaser.GameObjects.Container;
   private badgeToastText!: Phaser.GameObjects.Text;
@@ -226,6 +238,8 @@ export class GameScene extends Phaser.Scene {
     this.vipItemCounters = [];
     this.chefY = this.mode === 'pasar-malam' ? PASAR_CHEF_Y : MAMAK_CHEF_Y;
     this.throwOriginY = this.mode === 'pasar-malam' ? PASAR_THROW_ORIGIN_Y : MAMAK_THROW_ORIGIN_Y;
+    this.currentLevel = 1;
+    this.activeChefKey = 'chef';
     this.chefBaseX = 240;
     this.chefDir = 1;
     this.chefThrowAnimUntil = 0;
@@ -278,8 +292,8 @@ export class GameScene extends Phaser.Scene {
     }
 
     // Mamak Chef pacing behind the top stall counter (occluded by foreground counter slice)
-    this.chef = this.add.sprite(240, this.chefY, 'chef', 0).setScale(1.15).setDepth(5);
-    this.chef.play('chef-walk');
+    this.chef = this.add.sprite(240, this.chefY, this.activeChefKey, 0).setScale(1.15).setDepth(5);
+    this.chef.play(`${this.activeChefKey}-walk`);
 
     // Foreground wooden counter overlay so Chef stands genuinely behind the counter
     const counterCropY = isPasarMalam ? 82 : 115;
@@ -320,6 +334,7 @@ export class GameScene extends Phaser.Scene {
     this.setupVipOrderSlip();
     this.setupWeatherVisuals();
     this.setupBossBanner();
+    this.setupLevelUpBanner();
     this.setupPowerUpVisuals();
     this.setupUnlockToast();
     this.setupBadgeToast();
@@ -349,6 +364,7 @@ export class GameScene extends Phaser.Scene {
       }
       this.updateVipOrder(dt);
       this.updateWeather(dt);
+      this.checkLevelUp();
       this.checkPasarMalamUnlock();
       this.updateBossEvent(dt);
       this.updateChef(dt);
@@ -443,6 +459,25 @@ export class GameScene extends Phaser.Scene {
       .setOrigin(0.5);
     this.comboBadgeContainer.add([this.comboBadgeBg, this.comboBadgeText]);
     this.redrawComboBadge(1);
+
+    // Compact golden carved-wood Level badge neatly tucked below Score plaque (zero overlap with center banners or combo starburst)
+    this.levelBadgeContainer = this.add.container(414, 46).setDepth(23);
+    const levelBg = createWoodPanel(this, -24, -8, 48, 16, {
+      fillColor: PALETTE.woodDark,
+      frameColor: PALETTE.goldAccent,
+      highlightColor: 0xffe066,
+      shadowColor: PALETTE.woodOutline,
+    });
+    this.levelBadgeText = this.add
+      .text(0, 0, 'LV.1', {
+        fontFamily: FONT_FAMILY,
+        fontSize: '6px',
+        color: PALETTE.hex.goldAccent,
+        stroke: PALETTE.hex.woodOutline,
+        strokeThickness: 2,
+      })
+      .setOrigin(0.5);
+    this.levelBadgeContainer.add([levelBg, this.levelBadgeText]);
 
     // Dash cooldown bar under the player
     this.dashBarBg = this.add.graphics().setDepth(18);
@@ -1021,6 +1056,149 @@ export class GameScene extends Phaser.Scene {
     this.bossBannerContainer.setAlpha(0);
   }
 
+  private setupLevelUpBanner(): void {
+    this.levelUpBannerContainer = this.add.container(NATIVE_WIDTH / 2, 54).setDepth(36);
+    const panel = createWoodPanel(this, -134, -18, 268, 36, {
+      fillColor: PALETTE.woodDark,
+      frameColor: PALETTE.goldAccent,
+      highlightColor: 0xffe066,
+      shadowColor: PALETTE.woodOutline,
+      rivets: true,
+    });
+    this.levelUpTitleText = this.add
+      .text(0, -6, 'LEVEL 2! MAKCIK LEHA!', {
+        fontFamily: FONT_FAMILY,
+        fontSize: '8px',
+        color: PALETTE.hex.goldAccent,
+        stroke: PALETTE.hex.woodOutline,
+        strokeThickness: 3,
+      })
+      .setOrigin(0.5);
+    this.levelUpSubText = this.add
+      .text(0, 8, '+ KUIH LAPIS!', {
+        fontFamily: FONT_FAMILY,
+        fontSize: '6px',
+        color: PALETTE.hex.parchment,
+        stroke: PALETTE.hex.woodOutline,
+        strokeThickness: 2,
+      })
+      .setOrigin(0.5);
+
+    this.levelUpBannerContainer.add([panel, this.levelUpTitleText, this.levelUpSubText]);
+    this.levelUpBannerContainer.setVisible(false);
+    this.levelUpBannerContainer.setAlpha(0);
+  }
+
+  private checkLevelUp(): void {
+    const nextLevel = computeLevelForProgress(this.scoreSystem.score, this.elapsedMs / 1000);
+    if (nextLevel <= this.currentLevel) {
+      return;
+    }
+
+    this.currentLevel = nextLevel;
+    const config = getLevelConfig(this.currentLevel);
+    this.activeChefKey = config.chefKey;
+
+    // Update & bounce compact HUD LV badge
+    this.levelBadgeText.setText(`LV.${this.currentLevel}`);
+    this.tweens.killTweensOf(this.levelBadgeContainer);
+    this.levelBadgeContainer.setScale(1);
+    this.tweens.add({
+      targets: this.levelBadgeContainer,
+      scale: 1.32,
+      duration: 150,
+      yoyo: true,
+      ease: 'Back.easeOut',
+    });
+
+    // Dramatic white & golden wok smoke swap behind the stall counter
+    this.spawnChefSwapSmoke();
+    this.chef.setTexture(this.activeChefKey, 0);
+    this.chef.play(this.bossVisualActive ? `${this.activeChefKey}-angry` : `${this.activeChefKey}-walk`);
+    this.tweens.killTweensOf(this.chef);
+    this.chef.setScale(1.15);
+    this.tweens.add({
+      targets: this.chef,
+      scaleX: 1.36,
+      scaleY: 1.36,
+      duration: 150,
+      yoyo: true,
+      ease: 'Back.easeOut',
+    });
+
+    audioSystem.playUnlock();
+
+    // Celebratory carved-wood Level-Up Banner (2.4s)
+    const bannerY = this.bossVisualActive || this.powerUpSystem.isFeverActive() ? 88 : 54;
+    this.levelUpTitleText.setText(`LEVEL ${this.currentLevel}! ${config.chefName}!`);
+    this.levelUpSubText.setText(
+      config.newDishLabel ? `+ ${config.newDishLabel}!` : 'WOK HEI CHAOS!',
+    );
+
+    this.tweens.killTweensOf(this.levelUpBannerContainer);
+    this.levelUpBannerContainer.setVisible(true);
+    this.levelUpBannerContainer.setAlpha(1);
+    this.levelUpBannerContainer.setY(bannerY - 12);
+    this.levelUpBannerContainer.setScale(0.84);
+    this.tweens.add({
+      targets: this.levelUpBannerContainer,
+      y: bannerY,
+      scale: 1,
+      duration: 210,
+      ease: 'Back.easeOut',
+    });
+
+    this.spawnBurst(NATIVE_WIDTH / 2 - 122, bannerY, PALETTE.goldAccent, 7);
+    this.spawnBurst(NATIVE_WIDTH / 2 + 122, bannerY, PALETTE.goldAccent, 7);
+
+    const shownLevel = this.currentLevel;
+    this.time.delayedCall(2400, () => {
+      if (!this.levelUpBannerContainer.active || this.currentLevel !== shownLevel) {
+        return;
+      }
+      this.tweens.add({
+        targets: this.levelUpBannerContainer,
+        alpha: 0,
+        y: bannerY - 10,
+        duration: 240,
+        ease: 'Quad.easeIn',
+        onComplete: () => {
+          if (this.currentLevel === shownLevel) {
+            this.levelUpBannerContainer.setVisible(false);
+          }
+        },
+      });
+    });
+  }
+
+  private spawnChefSwapSmoke(): void {
+    const cx = Math.round(this.chef.x);
+    const cy = this.chefY;
+    for (let i = 0; i < 10; i++) {
+      const ox = Phaser.Math.Between(-20, 20);
+      const oy = Phaser.Math.Between(-18, 12);
+      const radius = Phaser.Math.Between(6, 12);
+      const isGold = i % 3 === 0;
+      const puff = this.add.graphics().setPosition(cx + ox, cy + oy).setDepth(6);
+      puff.fillStyle(isGold ? PALETTE.goldAccent : 0xfff8e7, 0.92);
+      puff.fillCircle(0, 0, radius);
+      puff.setScale(0.45);
+      this.tweens.add({
+        targets: puff,
+        x: puff.x + Phaser.Math.Between(-14, 14),
+        y: puff.y - Phaser.Math.Between(12, 26),
+        scaleX: 1.35,
+        scaleY: 1.35,
+        alpha: 0,
+        duration: Phaser.Math.Between(340, 500),
+        delay: i * 16,
+        ease: 'Quad.easeOut',
+        onComplete: () => puff.destroy(),
+      });
+    }
+    this.spawnBurst(cx, cy - 10, PALETTE.goldAccent, 10);
+  }
+
   private setupPowerUpVisuals(): void {
     // Pulsing golden-chocolate magnetic ring around the customer
     this.magnetRingGraphics = this.add.graphics().setDepth(9);
@@ -1312,7 +1490,7 @@ export class GameScene extends Phaser.Scene {
     audioSystem.setBossTempo(true);
     this.cameras.main.shake(220, 0.005);
 
-    this.chef.play('chef-angry');
+    this.chef.play(`${this.activeChefKey}-angry`);
     this.chef.setTint(0xffb4a2);
 
     this.tweens.killTweensOf(this.bossBannerContainer);
@@ -1360,7 +1538,7 @@ export class GameScene extends Phaser.Scene {
         this.bossBannerContainer.setVisible(false);
         this.bossVisualActive = false;
         this.chef.clearTint();
-        this.chef.play('chef-walk');
+        this.chef.play(`${this.activeChefKey}-walk`);
       },
     });
   }
@@ -1373,7 +1551,7 @@ export class GameScene extends Phaser.Scene {
       return;
     }
 
-    const foods = getFoodsForMode(this.mode);
+    const foods = getFoodsForModeAndLevel(this.mode, this.currentLevel);
     const def: FoodDefinition = plan.isBomb
       ? getHazardForMode(this.mode)
       : foods[Phaser.Math.Between(0, foods.length - 1)];
@@ -1384,7 +1562,9 @@ export class GameScene extends Phaser.Scene {
   private updateChef(dt: number): void {
     const elapsedSec = this.elapsedMs / 1000;
     const isBossActive = this.bossVisualActive;
-    const chefSpeed = isBossActive ? 95 : 62 + Math.min(48, elapsedSec * 0.45);
+    const levelConfig = getLevelConfig(this.currentLevel);
+    const baseSpeed = isBossActive ? 95 : 62 + Math.min(48, elapsedSec * 0.45);
+    const chefSpeed = baseSpeed * levelConfig.paceSpeedFactor;
     this.chefBaseX += this.chefDir * chefSpeed * (dt / 1000);
 
     if (this.chefBaseX <= CHEF_MIN_X) {
@@ -1399,13 +1579,15 @@ export class GameScene extends Phaser.Scene {
     this.chef.x = Math.round(this.chefBaseX + shakeOffset);
     this.chef.setFlipX(this.chefDir < 0);
 
+    const angryAnim = `${this.activeChefKey}-angry`;
+    const walkAnim = `${this.activeChefKey}-walk`;
     if (isBossActive) {
-      if (this.chef.anims.currentAnim?.key !== 'chef-angry') {
-        this.chef.play('chef-angry');
+      if (this.chef.anims.currentAnim?.key !== angryAnim) {
+        this.chef.play(angryAnim);
       }
     } else if (this.elapsedMs >= this.chefThrowAnimUntil) {
-      if (this.chef.anims.currentAnim?.key !== 'chef-walk') {
-        this.chef.play('chef-walk');
+      if (this.chef.anims.currentAnim?.key !== walkAnim) {
+        this.chef.play(walkAnim);
       }
     }
   }
@@ -1570,31 +1752,52 @@ export class GameScene extends Phaser.Scene {
     }
 
     this.spawnNormalItem(elapsedSec);
-    const interval = getThrowIntervalMs(elapsedSec, this.mode);
+    const levelConfig = getLevelConfig(this.currentLevel);
+    const interval = Math.round(
+      getThrowIntervalMs(elapsedSec, this.mode) * levelConfig.throwIntervalFactor,
+    );
     const jitter = Phaser.Math.Between(-90, 90);
-    this.nextThrowAtMs = this.elapsedMs + Math.max(360, interval + jitter);
+    this.nextThrowAtMs = this.elapsedMs + Math.max(300, interval + jitter);
   }
 
   private spawnNormalItem(elapsedSec: number): void {
     if (!this.bossVisualActive) {
-      this.chef.play('chef-throw');
+      this.chef.play(`${this.activeChefKey}-throw`);
       this.chefThrowAnimUntil = this.elapsedMs + 220;
     }
 
+    const levelConfig = getLevelConfig(this.currentLevel);
     const isBomb = Math.random() < getBombChance(elapsedSec, this.mode);
-    const foods = getFoodsForMode(this.mode);
+    const foods = getFoodsForModeAndLevel(this.mode, this.currentLevel);
     const def: FoodDefinition = isBomb
       ? getHazardForMode(this.mode)
       : foods[Phaser.Math.Between(0, foods.length - 1)];
 
-    const spread = getHorizontalSpread(elapsedSec, this.mode);
-    const targetX = Phaser.Math.Clamp(
-      this.chef.x + Phaser.Math.Between(-spread, spread),
-      56,
-      424,
-    );
+    const spread = Math.round(getHorizontalSpread(elapsedSec, this.mode) * levelConfig.spreadFactor);
+    const rawOffset = Phaser.Math.Between(-spread, spread);
+    const targetX = Phaser.Math.Clamp(this.chef.x + rawOffset, 56, 424);
 
     this.spawnParabolicItem(def, elapsedSec, targetX, 1);
+
+    // Signature escalated Chef double-throw: quick second food item 140ms later in an opposite arc
+    if (levelConfig.doubleThrowChance > 0 && Math.random() < levelConfig.doubleThrowChance) {
+      const oppositeSign = rawOffset >= 0 ? -1 : 1;
+      const minOpp = Math.min(48, Math.round(spread * 0.4));
+      const oppOffset = oppositeSign * Phaser.Math.Between(minOpp, Math.max(minOpp, spread));
+      this.time.delayedCall(140, () => {
+        if (this.isEnding || this.isPaused || this.bossSystem.isActive || !this.chef?.active) {
+          return;
+        }
+        if (!this.bossVisualActive) {
+          this.chef.play(`${this.activeChefKey}-throw`);
+          this.chefThrowAnimUntil = this.elapsedMs + 200;
+        }
+        const liveFoods = getFoodsForModeAndLevel(this.mode, this.currentLevel);
+        const secondDef = liveFoods[Phaser.Math.Between(0, liveFoods.length - 1)];
+        const secondTargetX = Phaser.Math.Clamp(this.chef.x + oppOffset, 56, 424);
+        this.spawnParabolicItem(secondDef, this.elapsedMs / 1000, secondTargetX, 1);
+      });
+    }
   }
 
   private spawnParabolicItem(
@@ -1635,7 +1838,7 @@ export class GameScene extends Phaser.Scene {
 
   private spawnPowerUp(def: FoodDefinition, elapsedSec: number, glowColor: number): void {
     if (!this.bossVisualActive) {
-      this.chef.play('chef-throw');
+      this.chef.play(`${this.activeChefKey}-throw`);
       this.chefThrowAnimUntil = this.elapsedMs + 240;
     }
 
@@ -1682,7 +1885,7 @@ export class GameScene extends Phaser.Scene {
 
   private spawnDurian(elapsedSec: number): void {
     if (!this.bossVisualActive) {
-      this.chef.play('chef-throw');
+      this.chef.play(`${this.activeChefKey}-throw`);
       this.chefThrowAnimUntil = this.elapsedMs + 240;
     }
 
@@ -1730,7 +1933,7 @@ export class GameScene extends Phaser.Scene {
 
   private spawnTehTarik(originX: number): void {
     if (!this.bossVisualActive) {
-      this.chef.play('chef-throw');
+      this.chef.play(`${this.activeChefKey}-throw`);
       this.chefThrowAnimUntil = this.elapsedMs + 240;
     }
 
@@ -1878,6 +2081,33 @@ export class GameScene extends Phaser.Scene {
             alpha: 0,
             duration: 240,
             onComplete: () => p.destroy(),
+          });
+        }
+
+        // Fiery orange wok-hei ember trail on LV.4+ Char Kway Teow
+        if (data.def.key === 'char-kway-teow' && Math.random() < 0.48) {
+          const emberTint =
+            Math.random() < 0.45
+              ? 0xff7b1c
+              : Math.random() < 0.75
+                ? PALETTE.goldAccent
+                : PALETTE.chiliRed;
+          const ember = this.add
+            .image(
+              item.x + Phaser.Math.Between(-6, 6),
+              item.y - 4 + Phaser.Math.Between(-3, 3),
+              'px',
+            )
+            .setTint(emberTint)
+            .setScale(Phaser.Math.FloatBetween(1.2, 1.9))
+            .setDepth(8);
+          this.tweens.add({
+            targets: ember,
+            x: ember.x + Phaser.Math.Between(-5, 5),
+            y: ember.y - 12,
+            alpha: 0,
+            duration: 230,
+            onComplete: () => ember.destroy(),
           });
         }
 
@@ -2466,6 +2696,7 @@ export class GameScene extends Phaser.Scene {
       elapsedSeconds,
       pasarMalamUnlocked: storageSystem.isPasarMalamUnlocked(),
       newlyUnlockedPasarMalam,
+      levelReached: this.currentLevel,
     };
 
     this.time.delayedCall(480, () => {
@@ -2654,6 +2885,8 @@ export class GameScene extends Phaser.Scene {
       raining: this.weatherSystem.isRaining(),
       vipOrderActive: this.vipOrderSystem.getActiveOrder() !== null,
       oyenActive: this.oyenSprite !== null && this.oyenSprite.active,
+      level: this.currentLevel,
+      chefName: getLevelConfig(this.currentLevel).chefName,
     });
   }
 }

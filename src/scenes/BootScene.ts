@@ -1,6 +1,7 @@
 import Phaser from 'phaser';
 import { audioSystem } from '../systems/AudioSystem';
 import { PLAYABLE_CHARACTERS } from '../systems/CharacterSystem';
+import { CHEF_KEYS } from '../systems/LevelSystem';
 import { FONT_FAMILY, NATIVE_HEIGHT, NATIVE_WIDTH, PALETTE, setDebugState } from '../types/game';
 
 const AUDIO_ASSETS = [
@@ -40,6 +41,9 @@ const ITEM_SPRITES = [
   'milo-dino',
   'kopi-o',
   'durian',
+  'kuih-lapis',
+  'roti-tissue',
+  'char-kway-teow',
   'heart',
 ] as const;
 
@@ -79,8 +83,20 @@ export class BootScene extends Phaser.Scene {
     this.load.image('bg-mamak-day', 'assets/backgrounds/bg-mamak-day.png');
     this.load.image('bg-pasar-malam', 'assets/backgrounds/bg-pasar-malam.png');
 
-    // Character spritesheets
+    // Character spritesheets (4 escalating Malaysian Chefs + playable heroes + Oyen)
     this.load.spritesheet('chef', 'assets/sprites/chef-sheet.png', {
+      frameWidth: 48,
+      frameHeight: 64,
+    });
+    this.load.spritesheet('chef-leha', 'assets/sprites/chef-leha-sheet.png', {
+      frameWidth: 48,
+      frameHeight: 64,
+    });
+    this.load.spritesheet('chef-raju', 'assets/sprites/chef-raju-sheet.png', {
+      frameWidth: 48,
+      frameHeight: 64,
+    });
+    this.load.spritesheet('chef-sifu', 'assets/sprites/chef-sifu-sheet.png', {
       frameWidth: 48,
       frameHeight: 64,
     });
@@ -131,40 +147,42 @@ export class BootScene extends Phaser.Scene {
   }
 
   private createAnimations(): void {
-    if (!this.anims.exists('chef-idle')) {
-      this.anims.create({
-        key: 'chef-idle',
-        frames: [{ key: 'chef', frame: 0 }],
-        frameRate: 4,
-        repeat: -1,
-      });
-    }
-    if (!this.anims.exists('chef-walk')) {
-      this.anims.create({
-        key: 'chef-walk',
-        frames: [
-          { key: 'chef', frame: 0 },
-          { key: 'chef', frame: 1 },
-        ],
-        frameRate: 6,
-        repeat: -1,
-      });
-    }
-    if (!this.anims.exists('chef-throw')) {
-      this.anims.create({
-        key: 'chef-throw',
-        frames: [{ key: 'chef', frame: 2 }],
-        frameRate: 8,
-        repeat: 0,
-      });
-    }
-    if (!this.anims.exists('chef-angry')) {
-      this.anims.create({
-        key: 'chef-angry',
-        frames: [{ key: 'chef', frame: 3 }],
-        frameRate: 8,
-        repeat: -1,
-      });
+    for (const chefKey of CHEF_KEYS) {
+      if (!this.anims.exists(`${chefKey}-idle`)) {
+        this.anims.create({
+          key: `${chefKey}-idle`,
+          frames: [{ key: chefKey, frame: 0 }],
+          frameRate: 4,
+          repeat: -1,
+        });
+      }
+      if (!this.anims.exists(`${chefKey}-walk`)) {
+        this.anims.create({
+          key: `${chefKey}-walk`,
+          frames: [
+            { key: chefKey, frame: 0 },
+            { key: chefKey, frame: 1 },
+          ],
+          frameRate: 6,
+          repeat: -1,
+        });
+      }
+      if (!this.anims.exists(`${chefKey}-throw`)) {
+        this.anims.create({
+          key: `${chefKey}-throw`,
+          frames: [{ key: chefKey, frame: 2 }],
+          frameRate: 8,
+          repeat: 0,
+        });
+      }
+      if (!this.anims.exists(`${chefKey}-angry`)) {
+        this.anims.create({
+          key: `${chefKey}-angry`,
+          frames: [{ key: chefKey, frame: 3 }],
+          frameRate: 8,
+          repeat: -1,
+        });
+      }
     }
 
     for (const charDef of PLAYABLE_CHARACTERS) {

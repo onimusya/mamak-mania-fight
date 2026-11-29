@@ -21,6 +21,9 @@ export const COLLECTIBLE_DISHES: readonly CollectibleDishDef[] = [
   { key: 'apam-balik', name: 'APAM BALIK' },
   { key: 'cendol', name: 'CENDOL' },
   { key: 'keropok-lekor', name: 'KEROPOK LEKOR' },
+  { key: 'kuih-lapis', name: 'KUIH LAPIS' },
+  { key: 'roti-tissue', name: 'ROTI TISSUE' },
+  { key: 'char-kway-teow', name: 'CHAR KWAY TEOW' },
 ];
 
 export type AchievementId =

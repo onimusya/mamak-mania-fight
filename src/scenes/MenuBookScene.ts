@@ -244,10 +244,10 @@ export class MenuBookScene extends Phaser.Scene {
         .setOrigin(1, 0.5),
     );
 
-    const startX = 36;
+    const startX = 37;
     const startY = 78;
-    const cols = 4;
-    const cellW = 98;
+    const cols = 5;
+    const cellW = 77;
     const cellH = 49;
     const gapX = 5;
     const gapY = 5;
@@ -279,9 +279,9 @@ export class MenuBookScene extends Phaser.Scene {
       if (discovered) {
         parent.add(
           this.add
-            .text(cx + cellW - 4, cy + 7, `x${count}`, {
+            .text(cx + cellW - 3, cy + 7, `x${count}`, {
               fontFamily: FONT_FAMILY,
-              fontSize: '6px',
+              fontSize: '5px',
               color: PALETTE.hex.pandanGreen,
             })
             .setOrigin(1, 0.5),
@@ -299,8 +299,8 @@ export class MenuBookScene extends Phaser.Scene {
       );
     });
 
-    // 12th decorative slot in 4x3 grid
-    const emptyX = startX + 3 * (cellW + gapX);
+    // 15th decorative slot in 5x3 grid
+    const emptyX = startX + 4 * (cellW + gapX);
     const emptyY = startY + 2 * (cellH + gapY);
     g.fillStyle(PALETTE.parchmentShade, 0.55);
     g.fillRect(emptyX, emptyY, cellW, cellH);
@@ -309,9 +309,9 @@ export class MenuBookScene extends Phaser.Scene {
 
     parent.add(
       this.add
-        .text(emptyX + Math.round(cellW / 2), emptyY + 24, 'CATCH ALL\n11 DISHES!', {
+        .text(emptyX + Math.round(cellW / 2), emptyY + 24, `CATCH ALL\n${COLLECTIBLE_DISHES.length} DISHES!`, {
           fontFamily: FONT_FAMILY,
-          fontSize: '6px',
+          fontSize: '5px',
           color: PALETTE.hex.woodMid,
           align: 'center',
           lineSpacing: 4,

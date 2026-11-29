@@ -49,6 +49,7 @@ export class GameOverScene extends Phaser.Scene {
       elapsedSeconds: data?.elapsedSeconds ?? 0,
       pasarMalamUnlocked: data?.pasarMalamUnlocked ?? false,
       newlyUnlockedPasarMalam: data?.newlyUnlockedPasarMalam ?? false,
+      levelReached: data?.levelReached ?? 1,
     };
     this.transitioning = false;
     this.qualifiesForTop5 = storageSystem.qualifiesForLeaderboard(
@@ -81,6 +82,7 @@ export class GameOverScene extends Phaser.Scene {
       bossState: 'idle',
       muted: audioSystem.isMuted(),
       pasarMalamUnlocked: this.summary.pasarMalamUnlocked,
+      level: this.summary.levelReached ?? 1,
     });
 
     // Mode-matching background + warm dark espresso scrim
@@ -153,7 +155,7 @@ export class GameOverScene extends Phaser.Scene {
 
     // Recessed parchment stats ledger
     const ledgerY = panelY + ribbonH + 22;
-    const ledgerH = compact ? 66 : 86;
+    const ledgerH = compact ? 74 : 92;
     const ledgerG = this.add.graphics().setDepth(11);
     ledgerG.fillStyle(PALETTE.parchmentShade, 1);
     ledgerG.fillRect(panelX + 18, ledgerY, panelW - 36, ledgerH);
@@ -169,10 +171,15 @@ export class GameOverScene extends Phaser.Scene {
       },
       { label: 'MAX COMBO', value: `${this.summary.maxCombo}` },
       { label: 'TIME SURVIVED', value: formatTimeMMSS(this.summary.elapsedSeconds) },
+      {
+        label: 'LEVEL REACHED',
+        value: `LV. ${this.summary.levelReached ?? 1}`,
+        accent: (this.summary.levelReached ?? 1) >= 2 ? PALETTE.hex.chiliRed : undefined,
+      },
     ];
 
-    const rowStep = compact ? 15 : 20;
-    const firstRowOffset = compact ? 10 : 13;
+    const rowStep = compact ? 13 : 17;
+    const firstRowOffset = compact ? 10 : 12;
     rows.forEach((row, idx) => {
       const rowY = ledgerY + firstRowOffset + idx * rowStep;
       this.add
@@ -217,7 +224,7 @@ export class GameOverScene extends Phaser.Scene {
       });
     }
 
-    let nextY = ledgerY + ledgerH + 6;
+    let nextY = ledgerY + ledgerH + 5;
 
     // Pasar Malam unlock CTA button (compact single-row button so layout never crowds)
     if (showUnlockBanner) {
@@ -232,12 +239,12 @@ export class GameOverScene extends Phaser.Scene {
         depth: 12,
         onClick: () => this.startMode('pasar-malam'),
       });
-      nextY += 27;
+      nextY += 25;
     }
 
     // Top-5 3-letter arcade initials picker
     if (this.qualifiesForTop5) {
-      this.buildInitialsPicker(panelX + 18, nextY, panelW - 36, 56);
+      this.buildInitialsPicker(panelX + 18, nextY, panelW - 36, 50);
     }
 
     // Bottom action row: PLAY AGAIN, MENU, TITLE
