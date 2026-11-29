@@ -37,11 +37,14 @@ export class StoryIntroScene extends Phaser.Scene {
   private showcaseContainer!: Phaser.GameObjects.Container;
   private portraitSprite!: Phaser.GameObjects.Sprite;
   private speakerText!: Phaser.GameObjects.Text;
+  private voiceWaveGraphics!: Phaser.GameObjects.Graphics;
   private bodyText!: Phaser.GameObjects.Text;
   private pageText!: Phaser.GameObjects.Text;
   private pageDotsGraphics!: Phaser.GameObjects.Graphics;
+  private muteButton!: WoodButtonHandle;
   private nextButton!: WoodButtonHandle;
   private makanButton!: WoodButtonHandle;
+  private voiceWaveTime = 0;
 
   constructor() {
     super('StoryIntroScene');
@@ -96,7 +99,32 @@ export class StoryIntroScene extends Phaser.Scene {
       .setOrigin(0.5)
       .setDepth(11);
 
-    // Top-right carved-wood SKIP >> button
+    // Top-right mute toggle + SKIP >> button
+    this.muteButton = createWoodButton(this, {
+      x: 364,
+      y: 20,
+      width: 40,
+      height: 22,
+      label: audioSystem.isMuted() ? 'OFF' : 'SFX',
+      fontSize: 7,
+      variant: 'wood',
+      depth: 14,
+      silent: true,
+      onClick: () => {
+        const muted = audioSystem.toggleMute();
+        this.muteButton.setLabel(muted ? 'OFF' : 'SFX');
+        setDebugState({ muted });
+        if (!muted) {
+          const currentBeat = this.beats[this.beatIndex];
+          if (currentBeat) {
+            audioSystem.playStoryVoice(currentBeat.voiceKey);
+          }
+        } else {
+          audioSystem.stopVoice();
+        }
+      },
+    });
+
     createWoodButton(this, {
       x: 428,
       y: 20,
@@ -143,7 +171,7 @@ export class StoryIntroScene extends Phaser.Scene {
       .setDepth(12)
       .setMask(portraitMask);
 
-    // Speaker nameplate
+    // Speaker nameplate + subtle animated voice-over wave bars
     this.speakerText = this.add
       .text(112, 173, '', {
         fontFamily: FONT_FAMILY,
@@ -152,6 +180,9 @@ export class StoryIntroScene extends Phaser.Scene {
       })
       .setOrigin(0, 0.5)
       .setDepth(12);
+
+    this.voiceWaveGraphics = this.add.graphics().setDepth(12);
+    this.voiceWaveTime = 0;
 
     // Typewriter dialogue body
     this.bodyText = this.add
@@ -216,12 +247,39 @@ export class StoryIntroScene extends Phaser.Scene {
     this.input.keyboard?.on('keydown-ENTER', () => this.advanceOrFinish());
     this.input.keyboard?.on('keydown-ESC', () => this.skipToGame());
 
+    audioSystem.setBgmDucking(true);
+
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
       this.stopTypewriter();
+      audioSystem.stopVoice();
+      audioSystem.setBgmDucking(false);
       portraitMaskGraphics.destroy();
     });
 
     this.renderBeat();
+  }
+
+  update(_time: number, delta: number): void {
+    this.voiceWaveTime += delta * 0.012;
+    this.voiceWaveGraphics.clear();
+
+    if (audioSystem.isMuted() || !audioSystem.isVoicePlaying()) {
+      return;
+    }
+
+    const baseX = Math.round(this.speakerText.x + this.speakerText.width + 8);
+    const baseY = 177;
+    const barColor = PALETTE.goldAccent;
+
+    for (let i = 0; i < 3; i++) {
+      const wave = Math.abs(Math.sin(this.voiceWaveTime + i * 1.15));
+      const height = 2 + Math.round(wave * 6);
+      const bx = baseX + i * 4;
+      this.voiceWaveGraphics.fillStyle(PALETTE.woodOutline, 1);
+      this.voiceWaveGraphics.fillRect(bx - 1, baseY - height - 1, 4, height + 2);
+      this.voiceWaveGraphics.fillStyle(barColor, 1);
+      this.voiceWaveGraphics.fillRect(bx, baseY - height, 2, height);
+    }
   }
 
   private renderBeat(): void {
@@ -245,6 +303,7 @@ export class StoryIntroScene extends Phaser.Scene {
     this.makanButton.setEnabled(isLastBeat);
 
     this.startTypewriter(beat.text);
+    audioSystem.playStoryVoice(beat.voiceKey);
   }
 
   private updatePortrait(beat: StoryBeat): void {
@@ -419,6 +478,8 @@ export class StoryIntroScene extends Phaser.Scene {
     if (this.transitioning) return;
     this.transitioning = true;
     this.stopTypewriter();
+    audioSystem.stopVoice();
+    audioSystem.setBgmDucking(false);
     storageSystem.markStorySeen(this.mode);
     audioSystem.playVoiceOrder();
     this.scene.start('GameScene', { mode: this.mode });

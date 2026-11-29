@@ -194,3 +194,14 @@ Chronological record of completed tasks, subagent owners, critic verdicts, and c
   - Added a Stardew carved-wood **`DIRT`** progress bar below the top-left hearts plaque (olive → brown → orange-red → pulsing red, with `VIP ORDER` shifted cleanly below with zero overlap), progressive floor grime overlay, and 4 pixel-art floor mess variants (food splats, curry/sambal puddles, broken ceramic shards, crumbs + orbiting buzzing flies) that clear proportionally when catching cleaners and wash away completely on Level Up.
   - Wired `"KEDAI TOO DIRTY!"` Game Over reason into `GameScene.ts` and `GameOverScene.ts`.
   - Verified live (`0` console errors, `50/50` HTTP `200` including `broom.png` & `mop-bucket.png`, rising DIRT bar & zero overlap with `VIP ORDER`, floor messes, `broom.png` spawn, and `"KEDAI TOO DIRTY!"` Game Over transition) and **83/83 Vitest tests** + `tsc --noEmit && vite build` passed.
+
+---
+
+## 2026-11-29 — Story Telling Screen ElevenLabs Voice-Over
+- **Owner:** Lead Agent + Story Voice-Over QA Critic (`browser`, fresh context)
+- **Status:** Done (**PASS**)
+- **Summary:**
+  - Generated 5 ElevenLabs `eleven_multilingual_v2` narration clips via `scripts/generate-story-voices.mjs` using distinct character voices (George for Chef Mamak / Angry Chef, Charlie for Hero): `voice-story-mamak-1.mp3`, `voice-story-mamak-2.mp3`, `voice-story-mamak-3.mp3`, `voice-story-pasar-1.mp3`, `voice-story-pasar-2.mp3`.
+  - Wired `voiceKey` into `StorySystem.ts`, preloaded all 5 clips in `BootScene.ts`, added `playStoryVoice()`, `isVoicePlaying()`, and smooth `setBgmDucking()` (`0.42` → `0.14`) in `AudioSystem.ts`.
+  - Upgraded `StoryIntroScene.ts` with automatic beat-by-beat narration playback, animated 3-bar golden pixel voice-wave visualizer next to the speaker nameplate, top-right `SFX`/`OFF` mute toggle (replays beat narration on unmute), and clean voice stop + BGM volume restore on beat advance, skip, or scene exit.
+  - Verified live (`0` console errors, `0` failed requests, all 5 `voice-story-*.mp3` HTTP `200`, mute/unmute toggle, and Beat 1 → Beat 2 → Beat 3 → `MAKAN!` → `GameScene` flow) and **83/83 Vitest tests** + `tsc --noEmit && vite build` passed.

@@ -24,6 +24,11 @@ const AUDIO_ASSETS = [
   'voice-aduh',
   'voice-fever',
   'voice-tip',
+  'voice-story-mamak-1',
+  'voice-story-mamak-2',
+  'voice-story-mamak-3',
+  'voice-story-pasar-1',
+  'voice-story-pasar-2',
 ] as const;
 
 const ITEM_SPRITES = [

@@ -1,6 +1,7 @@
 import type Phaser from 'phaser';
 import type { GameMode } from '../types/game';
 import { storageSystem } from './StorageSystem';
+import type { StoryVoiceKey } from './StorySystem';
 
 type BgmKey = 'bgm-mamak' | 'bgm-pasar-malam';
 type VoiceKey =
@@ -9,7 +10,8 @@ type VoiceKey =
   | 'voice-amuk'
   | 'voice-aduh'
   | 'voice-fever'
-  | 'voice-tip';
+  | 'voice-tip'
+  | StoryVoiceKey;
 
 const VOICE_PRIORITY: Record<VoiceKey, number> = {
   'voice-order': 1,
@@ -18,7 +20,15 @@ const VOICE_PRIORITY: Record<VoiceKey, number> = {
   'voice-tip': 3,
   'voice-amuk': 4,
   'voice-fever': 4,
+  'voice-story-mamak-1': 5,
+  'voice-story-mamak-2': 5,
+  'voice-story-mamak-3': 5,
+  'voice-story-pasar-1': 5,
+  'voice-story-pasar-2': 5,
 };
+
+const BGM_VOLUME_NORMAL = 0.42;
+const BGM_VOLUME_DUCKED = 0.14;
 
 /**
  * ElevenLabs-powered Phaser Audio Engine for MAMAK MANIA.
@@ -35,6 +45,7 @@ export class AudioSystem {
 
   private muted: boolean;
   private bgmPaused = false;
+  private bgmDucked = false;
   private bossTempo = false;
   private globalListenersBound = false;
 
@@ -168,6 +179,16 @@ export class AudioSystem {
     this.applyBgmRate();
   }
 
+  setBgmDucking(ducked: boolean): void {
+    if (this.bgmDucked === ducked) return;
+    this.bgmDucked = ducked;
+    this.applyBgmVolume();
+  }
+
+  isVoicePlaying(): boolean {
+    return Boolean(this.activeVoice && this.activeVoice.isPlaying);
+  }
+
   playCatch(multiplier = 1): void {
     const rate = multiplier >= 5 ? 1.2 : multiplier >= 3 ? 1.12 : multiplier >= 2 ? 1.06 : 1.0;
     this.playSfx('sfx-catch', 0.65, rate);
@@ -235,6 +256,11 @@ export class AudioSystem {
 
   playVoiceTip(): void {
     this.playVoice('voice-tip', 0.92);
+  }
+
+  playStoryVoice(key: StoryVoiceKey): void {
+    this.stopVoice();
+    this.playVoice(key, 0.98);
   }
 
   stopVoice(): void {
@@ -354,8 +380,12 @@ export class AudioSystem {
           if (this.activeBgm.isPaused) {
             this.activeBgm.resume();
           } else {
-            this.activeBgm.play({ loop: true, volume: 0.42 });
+            this.activeBgm.play({
+              loop: true,
+              volume: this.bgmDucked ? BGM_VOLUME_DUCKED : BGM_VOLUME_NORMAL,
+            });
           }
+          this.applyBgmVolume();
           this.applyBgmRate();
         } catch {
           // Ignore playback errors.
@@ -382,14 +412,28 @@ export class AudioSystem {
       }
       const track = this.soundManager.add(this.desiredBgmKey, {
         loop: true,
-        volume: 0.42,
+        volume: this.bgmDucked ? BGM_VOLUME_DUCKED : BGM_VOLUME_NORMAL,
       });
       track.play();
       this.activeBgm = track;
       this.activeBgmKey = this.desiredBgmKey;
+      this.applyBgmVolume();
       this.applyBgmRate();
     } catch {
       // Ignore playback errors in headless environments.
+    }
+  }
+
+  private applyBgmVolume(): void {
+    if (!this.activeBgm) return;
+    const volume = this.bgmDucked ? BGM_VOLUME_DUCKED : BGM_VOLUME_NORMAL;
+    try {
+      const soundWithVol = this.activeBgm as Phaser.Sound.WebAudioSound | Phaser.Sound.HTML5AudioSound;
+      if (typeof soundWithVol.setVolume === 'function') {
+        soundWithVol.setVolume(volume);
+      }
+    } catch {
+      // Ignore volume change errors.
     }
   }
 

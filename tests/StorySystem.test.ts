@@ -48,13 +48,16 @@ describe('getStoryBeats', () => {
 
     expect(beats[0].portrait).toBe('chef-happy');
     expect(beats[0].showcaseKeys).toEqual(['roti-canai', 'nasi-lemak', 'satay']);
+    expect(beats[0].voiceKey).toBe('voice-story-mamak-1');
 
     expect(beats[1].speaker).toBe('WAITER ANEP');
     expect(beats[1].portrait).toBe('hero');
     expect(beats[1].showcaseKeys).toEqual(['teh-tarik', 'milo-dino', 'kopi-o']);
+    expect(beats[1].voiceKey).toBe('voice-story-mamak-2');
 
     expect(beats[2].portrait).toBe('chef-angry');
     expect(beats[2].showcaseKeys).toEqual(['bomb', 'durian', 'oyen']);
+    expect(beats[2].voiceKey).toBe('voice-story-mamak-3');
   });
 
   it('returns 2 valid beats for pasar-malam mode', () => {
@@ -77,10 +80,12 @@ describe('getStoryBeats', () => {
       'cendol',
       'keropok-lekor',
     ]);
+    expect(beats[0].voiceKey).toBe('voice-story-pasar-1');
 
     expect(beats[1].speaker).toBe('BATIK UNCLE');
     expect(beats[1].portrait).toBe('hero');
     expect(beats[1].showcaseKeys).toEqual(['mercun', 'teh-tarik', 'durian']);
+    expect(beats[1].voiceKey).toBe('voice-story-pasar-2');
   });
 
   it('falls back to HUNGRY KID if heroName is blank', () => {
