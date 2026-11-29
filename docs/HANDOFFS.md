@@ -147,3 +147,13 @@ Chronological record of completed tasks, subagent owners, critic verdicts, and c
   - Built `LevelSystem.ts` (`LV. 1` → `LV. 2` @ 400 pts / 28s → `LV. 3` @ 1,000 pts / 60s → `LV. 4` @ 1,800 pts / 95s → endless `LV. 5+` every +1,000 pts / +45s) with distinct throw cadence, opposite-arc double-tosses, spread scaling, and fiery wok-hei ember trails.
   - Added compact golden `LV. X` HUD badge, celebratory carved-wood Level-Up banner + wok-smoke Chef swap behind counter, `LEVEL REACHED` on `GameOverScene`, and expanded `MenuBookScene` `DISHES` tab to a clean 5×3 grid (14 dishes).
   - Verified live (`49/49` HTTP 200, 0 console errors, `LV.1` → `LV.2` Makcik Leha + Kuih Lapis → `LV.3` verified) and **68/68 Vitest tests** + `tsc --noEmit && vite build` passed.
+
+---
+
+## 2026-11-29 — Mobile Portrait Malaysian Handheld Arcade Layout, Directional Joystick & DASH Button
+- **Owner:** Lead Agent + Mobile Portrait Handheld QA Critic (`browser`, fresh context)
+- **Status:** Done (**PASS**)
+- **Summary:**
+  - Created edge-to-edge Malaysian themed portrait top/bottom backdrops (`mobile-portrait-top.jpg`, `mobile-portrait-bottom.jpg`) replacing dark letterbox bars on portrait phones (`@media (orientation: portrait) and (max-width: 900px)`).
+  - Built `VirtualInput.ts` and `MobilePortraitDeck.ts` with a carved-wood **Directional Joystick (`MOVE`)** and chunky green **`DASH` (`BURST`)** arcade button wired into `GameScene.ts` (auto-hiding the duplicate in-canvas `DASH` button in portrait mode, and 100% hidden on desktop `1280×720`).
+  - Verified live (`0` console errors, `0` failed requests, live joystick right/left movement & DASH burst at `390×844`, clean desktop `1280×720`) and **71/71 Vitest tests** + `tsc --noEmit && vite build` passed.

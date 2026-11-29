@@ -31,6 +31,7 @@ import {
   type TehTarikMotionConfig,
 } from '../systems/TehTarikSystem';
 import { type VipOrder, VipOrderSystem } from '../systems/VipOrderSystem';
+import { isPortraitDeckVisible, virtualInput } from '../systems/VirtualInput';
 import { WeatherSystem } from '../systems/WeatherSystem';
 import {
   DURIAN_DEF,
@@ -500,9 +501,10 @@ export class GameScene extends Phaser.Scene {
       typeof window !== 'undefined' &&
       typeof window.matchMedia === 'function' &&
       window.matchMedia('(pointer: coarse)').matches;
-    this.dashButton.container.setVisible(isCoarsePointer);
+    const portraitDeck = isPortraitDeckVisible();
+    this.dashButton.container.setVisible(isCoarsePointer && !portraitDeck);
 
-    if (isCoarsePointer) {
+    if (isCoarsePointer && !portraitDeck) {
       this.showMobileControlHint();
     }
   }
@@ -1376,7 +1378,7 @@ export class GameScene extends Phaser.Scene {
       'pointerdown',
       (pointer: Phaser.Input.Pointer, currentlyOver: Phaser.GameObjects.GameObject[]) => {
         audioSystem.unlock();
-        if (pointer.wasTouch) {
+        if (pointer.wasTouch && !isPortraitDeckVisible()) {
           this.dashButton.container.setVisible(true);
           this.showMobileControlHint();
         }
@@ -1594,17 +1596,26 @@ export class GameScene extends Phaser.Scene {
 
   private updatePlayer(dt: number): void {
     const dtSec = dt / 1000;
+    if (virtualInput.consumeDash()) {
+      this.tryDash();
+    }
     const isDashing = this.elapsedMs < this.dashEndTime;
 
     let moveDir = 0;
+    let moveStrength = 1;
     const leftDown = this.cursors?.left.isDown || this.keyA?.isDown;
     const rightDown = this.cursors?.right.isDown || this.keyD?.isDown;
+    const joyAxisX = virtualInput.getAxisX();
 
     if (leftDown && !rightDown) {
       moveDir = -1;
       this.pointerDragActive = false;
     } else if (rightDown && !leftDown) {
       moveDir = 1;
+      this.pointerDragActive = false;
+    } else if (joyAxisX !== 0) {
+      moveDir = joyAxisX > 0 ? 1 : -1;
+      moveStrength = Math.min(1, Math.abs(joyAxisX) * 1.4);
       this.pointerDragActive = false;
     }
 
@@ -1613,7 +1624,7 @@ export class GameScene extends Phaser.Scene {
       this.spawnDashDust();
     } else if (moveDir !== 0) {
       this.facingDir = moveDir;
-      this.player.x += moveDir * PLAYER_SPEED * dtSec;
+      this.player.x += moveDir * PLAYER_SPEED * moveStrength * dtSec;
     } else if (this.pointerDragActive) {
       const diff = this.pointerTargetX - this.player.x;
       if (Math.abs(diff) > 2) {

@@ -22,6 +22,21 @@
         overflow: hidden;
         background: #1a100a;
         touch-action: none;
+        font-family: 'Press Start 2P', monospace;
+      }
+      #app-shell {
+        width: 100vw;
+        height: 100vh;
+        height: 100dvh;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        overflow: hidden;
+      }
+      #mobile-top-banner,
+      #mobile-bottom-deck {
+        display: none;
       }
       #game-container {
         width: 100vw;
@@ -35,10 +50,203 @@
         image-rendering: crisp-edges;
         box-shadow: 0 12px 40px rgba(0, 0, 0, 0.7);
       }
+
+      /* Mobile Portrait: Malaysian Mamak Handheld Arcade Cabinet */
+      @media (orientation: portrait) and (max-width: 900px) {
+        #app-shell {
+          justify-content: stretch;
+          background: #2b1810;
+        }
+        #mobile-top-banner {
+          display: flex;
+          flex: 1 1 0;
+          min-height: 0;
+          width: 100%;
+          position: relative;
+          background-image: url('./assets/backgrounds/mobile-portrait-top.jpg');
+          background-size: cover;
+          background-position: center center;
+          border-bottom: 4px solid #5c321c;
+          box-shadow:
+            inset 0 -3px 0 #c78a56,
+            inset 0 6px 18px rgba(43, 24, 16, 0.45);
+          overflow: hidden;
+        }
+        #mobile-top-banner::after {
+          content: '';
+          position: absolute;
+          inset: 0;
+          background: linear-gradient(
+            to bottom,
+            rgba(43, 24, 16, 0.12) 0%,
+            rgba(43, 24, 16, 0.0) 55%,
+            rgba(43, 24, 16, 0.35) 100%
+          );
+          pointer-events: none;
+        }
+
+        #game-container {
+          width: 100%;
+          height: auto;
+          aspect-ratio: 16 / 9;
+          flex: 0 0 auto;
+          background: #1a100a;
+          border-top: 3px solid #2b1810;
+          border-bottom: 3px solid #2b1810;
+          position: relative;
+          z-index: 2;
+        }
+        #game-container canvas {
+          width: 100% !important;
+          height: 100% !important;
+          box-shadow: none;
+        }
+
+        #mobile-bottom-deck {
+          display: flex;
+          flex: 1.25 1 0;
+          min-height: 0;
+          width: 100%;
+          position: relative;
+          background-image: url('./assets/backgrounds/mobile-portrait-bottom.jpg');
+          background-size: cover;
+          background-position: center top;
+          border-top: 4px solid #5c321c;
+          box-shadow:
+            inset 0 3px 0 #c78a56,
+            inset 0 -10px 24px rgba(43, 24, 16, 0.55);
+          align-items: center;
+          justify-content: space-between;
+          padding: 16px 26px calc(16px + env(safe-area-inset-bottom, 0px));
+        }
+        #mobile-bottom-deck::before {
+          content: '';
+          position: absolute;
+          inset: 0;
+          background: radial-gradient(
+            circle at center,
+            rgba(43, 24, 16, 0.18) 0%,
+            rgba(43, 24, 16, 0.52) 100%
+          );
+          pointer-events: none;
+        }
+
+        .deck-control {
+          position: relative;
+          z-index: 1;
+          display: flex;
+          flex-direction: column;
+          align-items: center;
+          gap: 10px;
+        }
+        .deck-label {
+          font-size: 9px;
+          letter-spacing: 1px;
+          color: #f6e7c8;
+          text-shadow: 2px 2px 0 #2b1810, -1px -1px 0 #2b1810;
+          pointer-events: none;
+        }
+
+        /* Carved-Wood Directional Joystick */
+        #joy-base {
+          width: 124px;
+          height: 124px;
+          border-radius: 50%;
+          background: radial-gradient(circle at 35% 30%, #8f563b 0%, #5c321c 68%, #3c1f10 100%);
+          border: 4px solid #2b1810;
+          box-shadow:
+            0 6px 0 #2b1810,
+            inset 0 3px 0 #c78a56,
+            inset 0 -4px 10px rgba(0, 0, 0, 0.55);
+          position: relative;
+          display: flex;
+          align-items: center;
+          justify-content: center;
+          touch-action: none;
+          cursor: pointer;
+        }
+        #joy-base.active {
+          box-shadow:
+            0 6px 0 #2b1810,
+            0 0 16px rgba(244, 180, 27, 0.55),
+            inset 0 3px 0 #f4b41b,
+            inset 0 -4px 10px rgba(0, 0, 0, 0.55);
+        }
+        .joy-arrow {
+          position: absolute;
+          font-size: 13px;
+          color: rgba(246, 231, 200, 0.72);
+          text-shadow: 1px 1px 0 #2b1810;
+          pointer-events: none;
+        }
+        .joy-left { left: 10px; }
+        .joy-right { right: 10px; }
+        #joy-knob {
+          width: 54px;
+          height: 54px;
+          border-radius: 50%;
+          background: radial-gradient(circle at 35% 30%, #ffe066 0%, #f4b41b 55%, #b87614 100%);
+          border: 4px solid #2b1810;
+          box-shadow:
+            0 4px 0 rgba(43, 24, 16, 0.85),
+            inset 0 3px 0 rgba(255, 255, 255, 0.55);
+          pointer-events: none;
+          transition: transform 40ms linear;
+        }
+
+        /* Chunky Carved-Wood DASH Arcade Button */
+        #btn-dash {
+          width: 108px;
+          height: 108px;
+          border-radius: 50%;
+          background: radial-gradient(circle at 35% 28%, #6ac952 0%, #4e9f3d 55%, #2f6b24 100%);
+          border: 4px solid #2b1810;
+          box-shadow:
+            0 7px 0 #2b1810,
+            inset 0 4px 0 #9be685,
+            inset 0 -5px 0 rgba(27, 64, 20, 0.6);
+          color: #fff8dc;
+          font-family: 'Press Start 2P', monospace;
+          font-size: 13px;
+          text-shadow: 2px 2px 0 #2b1810;
+          display: flex;
+          align-items: center;
+          justify-content: center;
+          cursor: pointer;
+          touch-action: none;
+          outline: none;
+          padding: 0;
+        }
+        #btn-dash.pressed,
+        #btn-dash:active {
+          transform: translateY(5px);
+          box-shadow:
+            0 2px 0 #2b1810,
+            0 0 16px rgba(244, 180, 27, 0.65),
+            inset 0 2px 0 #9be685;
+        }
+      }
     </style>
   </head>
   <body>
-    <div id="game-container"></div>
+    <div id="app-shell">
+      <div id="mobile-top-banner" aria-hidden="true"></div>
+      <div id="game-container"></div>
+      <div id="mobile-bottom-deck" role="group" aria-label="Mobile Arcade Controls">
+        <div class="deck-control">
+          <div id="joy-base" role="slider" aria-label="Move Joystick" aria-valuemin="-100" aria-valuemax="100" aria-valuenow="0">
+            <span class="joy-arrow joy-left">&#9664;</span>
+            <span class="joy-arrow joy-right">&#9654;</span>
+            <div id="joy-knob"></div>
+          </div>
+          <span class="deck-label">MOVE</span>
+        </div>
+        <div class="deck-control">
+          <button id="btn-dash" type="button" aria-label="Dash">DASH</button>
+          <span class="deck-label">BURST</span>
+        </div>
+      </div>
+    </div>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

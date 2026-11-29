@@ -6,6 +6,7 @@ import { MenuBookScene } from './scenes/MenuBookScene';
 import { StoryIntroScene } from './scenes/StoryIntroScene';
 import { TitleScene } from './scenes/TitleScene';
 import { NATIVE_HEIGHT, NATIVE_WIDTH, setDebugState } from './types/game';
+import { initMobilePortraitDeck } from './ui/MobilePortraitDeck';
 
 setDebugState({
   scene: 'BootScene',
@@ -46,4 +47,13 @@ const config: Phaser.Types.Core.GameConfig = {
   scene: [BootScene, TitleScene, StoryIntroScene, MenuBookScene, GameScene, GameOverScene],
 };
 
-new Phaser.Game(config);
+const game = new Phaser.Game(config);
+initMobilePortraitDeck();
+
+if (typeof window !== 'undefined') {
+  const refreshScale = (): void => {
+    game.scale.refresh();
+  };
+  window.addEventListener('resize', refreshScale);
+  window.addEventListener('orientationchange', refreshScale);
+}
