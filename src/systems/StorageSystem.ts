@@ -1,5 +1,11 @@
 import type { GameMode } from '../types/game';
 import {
+  type CharacterId,
+  DEFAULT_CHARACTER_ID,
+  isCharacterUnlocked,
+  sanitizeCharacterId,
+} from './CharacterSystem';
+import {
   DEFAULT_PLAYER_NAME,
   insertLeaderboardEntry,
   MAX_LEADERBOARD_ENTRIES,
@@ -35,6 +41,7 @@ export interface SaveData {
   unlockedBadges: string[];
   leaderboards: Record<GameMode, LeaderboardEntry[]>;
   lastInitials: string;
+  selectedCharacter: CharacterId;
 }
 
 const STORAGE_KEY = 'mamak_mania_save_v1';
@@ -59,6 +66,7 @@ export function createDefaultSaveData(): SaveData {
       'pasar-malam': [],
     },
     lastInitials: DEFAULT_PLAYER_NAME,
+    selectedCharacter: DEFAULT_CHARACTER_ID,
   };
 }
 
@@ -270,6 +278,27 @@ export class StorageSystem {
     return sanitized;
   }
 
+  getSelectedCharacter(): CharacterId {
+    const data = this.load();
+    if (isCharacterUnlocked(data.selectedCharacter, data)) {
+      return data.selectedCharacter;
+    }
+    return DEFAULT_CHARACTER_ID;
+  }
+
+  setSelectedCharacter(id: CharacterId): boolean {
+    if (id !== 'customer' && id !== 'anep' && id !== 'uncle') {
+      return false;
+    }
+    const data = this.load();
+    if (!isCharacterUnlocked(id, data)) {
+      return false;
+    }
+    data.selectedCharacter = id;
+    this.save(data);
+    return true;
+  }
+
   private normalize(parsed: Partial<SaveData> | null | undefined): SaveData {
     const defaults = createDefaultSaveData();
     if (!parsed || typeof parsed !== 'object') {
@@ -317,6 +346,7 @@ export class StorageSystem {
         typeof parsed.lastInitials === 'string' && parsed.lastInitials.trim().length > 0
           ? sanitizeInitials(parsed.lastInitials)
           : defaults.lastInitials,
+      selectedCharacter: sanitizeCharacterId(parsed.selectedCharacter),
     };
   }
 
@@ -374,6 +404,7 @@ export class StorageSystem {
         'pasar-malam': data.leaderboards['pasar-malam'].map((e) => ({ ...e })),
       },
       lastInitials: data.lastInitials,
+      selectedCharacter: data.selectedCharacter,
     };
   }
 }

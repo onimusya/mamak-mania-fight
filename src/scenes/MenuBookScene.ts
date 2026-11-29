@@ -1,5 +1,6 @@
 import Phaser from 'phaser';
 import { audioSystem } from '../systems/AudioSystem';
+import { isCharacterUnlocked, PLAYABLE_CHARACTERS } from '../systems/CharacterSystem';
 import {
   ACHIEVEMENTS,
   COLLECTIBLE_DISHES,
@@ -25,7 +26,7 @@ import {
   type WoodButtonHandle,
 } from '../ui/WoodPanel';
 
-export type MenuBookTab = 'dishes' | 'badges' | 'top5';
+export type MenuBookTab = 'dishes' | 'badges' | 'top5' | 'heroes';
 
 export interface MenuBookInitData {
   tab?: MenuBookTab;
@@ -74,6 +75,7 @@ export class MenuBookScene extends Phaser.Scene {
       paused: false,
       muted: audioSystem.isMuted(),
       pasarMalamUnlocked: storageSystem.isPasarMalamUnlocked(),
+      selectedCharacter: storageSystem.getSelectedCharacter(),
     });
 
     // Day Mamak background + warm dark espresso vignette
@@ -166,16 +168,16 @@ export class MenuBookScene extends Phaser.Scene {
 
   private renderTabs(): void {
     if (this.tabButtons) {
-      this.tabButtons.dishes.container.destroy();
-      this.tabButtons.badges.container.destroy();
-      this.tabButtons.top5.container.destroy();
+      for (const btn of Object.values(this.tabButtons)) {
+        btn.container.destroy();
+      }
     }
 
     const makeTab = (tab: MenuBookTab, x: number, label: string): WoodButtonHandle =>
       createWoodButton(this, {
         x,
         y: 43,
-        width: 82,
+        width: 78,
         height: 22,
         label,
         fontSize: 7,
@@ -183,6 +185,7 @@ export class MenuBookScene extends Phaser.Scene {
         depth: 15,
         onClick: () => {
           if (this.activeTab === tab) return;
+          this.editingName = false;
           this.activeTab = tab;
           this.renderTabs();
           this.renderTabContent();
@@ -190,9 +193,10 @@ export class MenuBookScene extends Phaser.Scene {
       });
 
     this.tabButtons = {
-      dishes: makeTab('dishes', 78, 'DISHES'),
-      badges: makeTab('badges', 166, 'BADGES'),
-      top5: makeTab('top5', 254, 'TOP 5'),
+      dishes: makeTab('dishes', 75, 'DISHES'),
+      badges: makeTab('badges', 159, 'BADGES'),
+      top5: makeTab('top5', 243, 'TOP 5'),
+      heroes: makeTab('heroes', 327, 'HEROES'),
     };
   }
 
@@ -204,8 +208,10 @@ export class MenuBookScene extends Phaser.Scene {
       this.renderDishesTab(this.contentContainer);
     } else if (this.activeTab === 'badges') {
       this.renderBadgesTab(this.contentContainer);
-    } else {
+    } else if (this.activeTab === 'top5') {
       this.renderTop5Tab(this.contentContainer);
+    } else {
+      this.renderHeroesTab(this.contentContainer);
     }
   }
 
@@ -681,6 +687,183 @@ export class MenuBookScene extends Phaser.Scene {
           .setOrigin(1, 0.5),
       );
     }
+  }
+
+  private renderHeroesTab(parent: Phaser.GameObjects.Container): void {
+    const saveData = storageSystem.load();
+    const selectedId = storageSystem.getSelectedCharacter();
+    const unlockedCount = PLAYABLE_CHARACTERS.filter((c) =>
+      isCharacterUnlocked(c.id, saveData),
+    ).length;
+
+    parent.add(
+      this.add
+        .text(38, 68, 'PLAYABLE HEROES', {
+          fontFamily: FONT_FAMILY,
+          fontSize: '7px',
+          color: PALETTE.hex.woodDark,
+        })
+        .setOrigin(0, 0.5),
+    );
+
+    parent.add(
+      this.add
+        .text(442, 68, `UNLOCKED: ${unlockedCount}/${PLAYABLE_CHARACTERS.length}`, {
+          fontFamily: FONT_FAMILY,
+          fontSize: '7px',
+          color:
+            unlockedCount === PLAYABLE_CHARACTERS.length
+              ? PALETTE.hex.pandanGreen
+              : PALETTE.hex.woodDark,
+        })
+        .setOrigin(1, 0.5),
+    );
+
+    const cardW = 132;
+    const cardH = 158;
+    const gapX = 7;
+    const totalW = PLAYABLE_CHARACTERS.length * cardW + (PLAYABLE_CHARACTERS.length - 1) * gapX;
+    const startX = Math.round((NATIVE_WIDTH - totalW) / 2);
+    const cardY = 78;
+
+    PLAYABLE_CHARACTERS.forEach((charDef, idx) => {
+      const cx = startX + idx * (cardW + gapX);
+      const centerX = cx + Math.round(cardW / 2);
+      const unlocked = isCharacterUnlocked(charDef.id, saveData);
+      const isSelected = unlocked && selectedId === charDef.id;
+
+      // Carved-wood & parchment character card
+      const cardPanel = createWoodPanel(this, cx, cardY, cardW, cardH, {
+        fillColor: isSelected ? 0xfff4cf : unlocked ? 0xfbf0d9 : PALETTE.parchmentShade,
+        frameColor: isSelected ? PALETTE.pandanGreen : unlocked ? PALETTE.woodMid : PALETTE.woodDark,
+        highlightColor: isSelected ? PALETTE.pandanLight : PALETTE.woodLight,
+        shadowColor: isSelected ? PALETTE.pandanDark : PALETTE.woodDark,
+        rivets: true,
+      });
+      parent.add(cardPanel);
+
+      // Subtle parchment stage backdrop behind sprite
+      const stageG = this.add.graphics();
+      stageG.fillStyle(unlocked ? PALETTE.parchmentShade : 0xcfb996, 0.55);
+      stageG.fillRect(cx + 18, cardY + 11, cardW - 36, 62);
+      stageG.lineStyle(1, unlocked ? PALETTE.woodMid : 0x9b866d, 0.55);
+      stageG.strokeRect(cx + 18, cardY + 11, cardW - 36, 62);
+      parent.add(stageG);
+
+      // Crisp 48x56 sprite preview (1.15x scale; darkened silhouette when locked)
+      const sprite = this.add
+        .sprite(centerX, cardY + 43, charDef.spriteKey, 0)
+        .setScale(1.15);
+      if (unlocked) {
+        sprite.play(`${charDef.spriteKey}-idle`);
+        if (isSelected) {
+          this.tweens.add({
+            targets: sprite,
+            y: cardY + 41,
+            duration: 480,
+            yoyo: true,
+            repeat: -1,
+            ease: 'Sine.easeInOut',
+          });
+        }
+      } else {
+        sprite.setTint(PALETTE.woodOutline);
+        sprite.setAlpha(0.55);
+      }
+      parent.add(sprite);
+
+      // Character Name & Subtitle
+      parent.add(
+        this.add
+          .text(centerX, cardY + 84, charDef.name, {
+            fontFamily: FONT_FAMILY,
+            fontSize: '7px',
+            color: unlocked ? PALETTE.hex.woodOutline : PALETTE.hex.woodDark,
+          })
+          .setOrigin(0.5),
+      );
+
+      parent.add(
+        this.add
+          .text(centerX, cardY + 97, charDef.subtitle, {
+            fontFamily: FONT_FAMILY,
+            fontSize: '5px',
+            color: PALETTE.hex.woodMid,
+          })
+          .setOrigin(0.5),
+      );
+
+      if (unlocked) {
+        if (isSelected) {
+          // Highlighted pandan-green SELECTED badge (non-clickable active state)
+          const badgePanel = createWoodPanel(this, cx + 18, cardY + 116, 96, 22, {
+            fillColor: PALETTE.pandanGreen,
+            frameColor: PALETTE.pandanDark,
+            highlightColor: PALETTE.pandanLight,
+            shadowColor: PALETTE.woodOutline,
+          });
+          const badgeText = this.add
+            .text(centerX, cardY + 127, 'SELECTED', {
+              fontFamily: FONT_FAMILY,
+              fontSize: '7px',
+              color: PALETTE.hex.goldAccent,
+              stroke: PALETTE.hex.woodOutline,
+              strokeThickness: 2,
+            })
+            .setOrigin(0.5);
+          parent.add([badgePanel, badgeText]);
+        } else {
+          // Interactive gold SELECT button
+          const selectBtn = createWoodButton(this, {
+            x: centerX,
+            y: cardY + 127,
+            width: 96,
+            height: 22,
+            label: 'SELECT',
+            fontSize: 7,
+            variant: 'gold',
+            silent: true,
+            onClick: () => {
+              if (storageSystem.setSelectedCharacter(charDef.id)) {
+                audioSystem.unlock();
+                audioSystem.playUnlock();
+                setDebugState({ selectedCharacter: charDef.id });
+                this.renderTabContent();
+              }
+            },
+          });
+          parent.add(selectBtn.container);
+        }
+      } else {
+        // Muted stone LOCKED badge + clear unlock hint
+        const lockedBadge = createWoodPanel(this, cx + 26, cardY + 107, 80, 18, {
+          fillColor: 0x4a3d38,
+          frameColor: 0x3b302c,
+          highlightColor: 0x6b5a52,
+          shadowColor: PALETTE.woodOutline,
+        });
+        const lockedText = this.add
+          .text(centerX, cardY + 116, 'LOCKED', {
+            fontFamily: FONT_FAMILY,
+            fontSize: '6px',
+            color: '#C8B8A6',
+            stroke: PALETTE.hex.woodOutline,
+            strokeThickness: 2,
+          })
+          .setOrigin(0.5);
+        const hintText = this.add
+          .text(centerX, cardY + 139, charDef.unlockHint, {
+            fontFamily: FONT_FAMILY,
+            fontSize: '5px',
+            color: PALETTE.hex.woodDark,
+            align: 'center',
+            wordWrap: { width: cardW - 18 },
+            lineSpacing: 3,
+          })
+          .setOrigin(0.5);
+        parent.add([lockedBadge, lockedText, hintText]);
+      }
+    });
   }
 
   private refreshNameBox(): void {

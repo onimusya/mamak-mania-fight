@@ -40,6 +40,7 @@ export interface MamakDebugState {
   pasarMalamUnlocked?: boolean;
   magnetActive?: boolean;
   feverActive?: boolean;
+  selectedCharacter?: string;
 }
 
 declare global {

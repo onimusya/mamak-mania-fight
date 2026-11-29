@@ -1,6 +1,7 @@
 import Phaser from 'phaser';
 import { audioSystem } from '../systems/AudioSystem';
 import { BossSystem, type BossThrowPlan } from '../systems/BossSystem';
+import type { CharacterId } from '../systems/CharacterSystem';
 import {
   getBombChance,
   getGravityY,
@@ -76,6 +77,8 @@ const PLAYER_SPEED = 185;
 const DASH_SPEED = 430;
 const DASH_DURATION_MS = 160;
 const DASH_COOLDOWN_MS = 1100;
+const TOUCH_SWIPE_DISTANCE_PX = 28;
+const TOUCH_SWIPE_WINDOW_MS = 200;
 const INVULN_DURATION_MS = 1200;
 const GROUND_MISS_Y = 258;
 
@@ -95,6 +98,7 @@ export class GameScene extends Phaser.Scene {
   private unlockedPasarMalamThisRun = false;
 
   private player!: Phaser.Physics.Arcade.Sprite;
+  private characterId: CharacterId = 'customer';
   private facingDir = 1;
   private dashEndTime = 0;
   private dashCooldownUntil = 0;
@@ -122,6 +126,9 @@ export class GameScene extends Phaser.Scene {
   private keyEsc!: Phaser.Input.Keyboard.Key;
   private pointerDragActive = false;
   private pointerTargetX = 240;
+  private touchSwipeActive = false;
+  private touchSwipeStartX = 0;
+  private touchSwipeStartTime = 0;
 
   // HUD
   private heartSprites: Phaser.GameObjects.Image[] = [];
@@ -179,6 +186,7 @@ export class GameScene extends Phaser.Scene {
     this.chefThrowAnimUntil = 0;
     this.bossVisualActive = false;
     this.unlockedPasarMalamThisRun = false;
+    this.characterId = storageSystem.getSelectedCharacter();
     this.facingDir = 1;
     this.dashEndTime = 0;
     this.dashCooldownUntil = 0;
@@ -189,6 +197,9 @@ export class GameScene extends Phaser.Scene {
     this.lastMultiplier = 1;
     this.pointerDragActive = false;
     this.pointerTargetX = 240;
+    this.touchSwipeActive = false;
+    this.touchSwipeStartX = 0;
+    this.touchSwipeStartTime = 0;
     this.heartSprites = [];
     this.mobileHintText = undefined;
     this.badgeToastQueue = [];
@@ -232,9 +243,9 @@ export class GameScene extends Phaser.Scene {
       .setCrop(0, counterCropY, NATIVE_WIDTH, counterCropH)
       .setDepth(7);
 
-    // Hungry Customer along the tiled floor
-    this.player = this.physics.add.sprite(240, PLAYER_Y, 'customer', 0).setDepth(10);
-    this.player.play('customer-idle');
+    // Selected playable character along the tiled floor
+    this.player = this.physics.add.sprite(240, PLAYER_Y, this.characterId, 0).setDepth(10);
+    this.player.play(`${this.characterId}-idle`);
     const playerBody = this.player.body as Phaser.Physics.Arcade.Body;
     playerBody.setAllowGravity(false);
     playerBody.setSize(34, 26);
@@ -411,7 +422,7 @@ export class GameScene extends Phaser.Scene {
       return;
     }
     this.mobileHintText = this.add
-      .text(10, 258, 'DRAG TO MOVE  |  TAP DASH', {
+      .text(10, 258, 'DRAG: MOVE  |  SWIPE OR TAP: DASH', {
         fontFamily: FONT_FAMILY,
         fontSize: '6px',
         color: PALETTE.hex.parchment,
@@ -825,6 +836,13 @@ export class GameScene extends Phaser.Scene {
         }
         this.pointerDragActive = true;
         this.pointerTargetX = Phaser.Math.Clamp(pointer.x, PLAYER_MIN_X, PLAYER_MAX_X);
+        if (pointer.wasTouch) {
+          this.touchSwipeActive = true;
+          this.touchSwipeStartX = pointer.x;
+          this.touchSwipeStartTime = pointer.time;
+        } else {
+          this.touchSwipeActive = false;
+        }
       },
     );
 
@@ -833,10 +851,26 @@ export class GameScene extends Phaser.Scene {
         return;
       }
       this.pointerTargetX = Phaser.Math.Clamp(pointer.x, PLAYER_MIN_X, PLAYER_MAX_X);
+
+      if (pointer.wasTouch && this.touchSwipeActive) {
+        const dt = pointer.time - this.touchSwipeStartTime;
+        const dx = pointer.x - this.touchSwipeStartX;
+        if (dt > TOUCH_SWIPE_WINDOW_MS) {
+          this.touchSwipeStartX = pointer.x;
+          this.touchSwipeStartTime = pointer.time;
+        } else if (Math.abs(dx) >= TOUCH_SWIPE_DISTANCE_PX) {
+          const swipeDir = dx > 0 ? 1 : -1;
+          this.facingDir = swipeDir;
+          this.tryDash(swipeDir);
+          this.touchSwipeStartX = pointer.x;
+          this.touchSwipeStartTime = pointer.time;
+        }
+      }
     });
 
     this.input.on('pointerup', () => {
       this.pointerDragActive = false;
+      this.touchSwipeActive = false;
     });
   }
 
@@ -853,6 +887,7 @@ export class GameScene extends Phaser.Scene {
     }
     this.isPaused = paused;
     this.pointerDragActive = false;
+    this.touchSwipeActive = false;
     this.pauseModalContainer.setVisible(paused);
     this.pauseButton.setLabel(paused ? '>' : 'II');
 
@@ -1041,21 +1076,26 @@ export class GameScene extends Phaser.Scene {
     this.player.setFlipX(this.facingDir < 0);
 
     // Animation priority: hurt > dash > run > idle
+    const hurtAnim = `${this.characterId}-hurt`;
+    const dashAnim = `${this.characterId}-dash`;
+    const runAnim = `${this.characterId}-run`;
+    const idleAnim = `${this.characterId}-idle`;
+
     if (this.elapsedMs < this.hurtAnimUntil) {
-      if (this.player.anims.currentAnim?.key !== 'customer-hurt') {
-        this.player.play('customer-hurt');
+      if (this.player.anims.currentAnim?.key !== hurtAnim) {
+        this.player.play(hurtAnim);
       }
     } else if (isDashing) {
-      if (this.player.anims.currentAnim?.key !== 'customer-dash') {
-        this.player.play('customer-dash');
+      if (this.player.anims.currentAnim?.key !== dashAnim) {
+        this.player.play(dashAnim);
       }
     } else if (moveDir !== 0) {
-      if (this.player.anims.currentAnim?.key !== 'customer-run') {
-        this.player.play('customer-run');
+      if (this.player.anims.currentAnim?.key !== runAnim) {
+        this.player.play(runAnim);
       }
     } else {
-      if (this.player.anims.currentAnim?.key !== 'customer-idle') {
-        this.player.play('customer-idle');
+      if (this.player.anims.currentAnim?.key !== idleAnim) {
+        this.player.play(idleAnim);
       }
     }
 
@@ -1068,7 +1108,7 @@ export class GameScene extends Phaser.Scene {
     }
   }
 
-  private tryDash(): void {
+  private tryDash(overrideDir?: number): void {
     if (this.isEnding || this.isPaused) {
       return;
     }
@@ -1076,22 +1116,26 @@ export class GameScene extends Phaser.Scene {
       return;
     }
 
-    const leftDown = this.cursors?.left.isDown || this.keyA?.isDown;
-    const rightDown = this.cursors?.right.isDown || this.keyD?.isDown;
-    if (leftDown && !rightDown) {
-      this.facingDir = -1;
-    } else if (rightDown && !leftDown) {
-      this.facingDir = 1;
-    } else if (this.pointerDragActive) {
-      const diff = this.pointerTargetX - this.player.x;
-      if (Math.abs(diff) > 4) {
-        this.facingDir = diff > 0 ? 1 : -1;
+    if (overrideDir !== undefined && overrideDir !== 0) {
+      this.facingDir = overrideDir > 0 ? 1 : -1;
+    } else {
+      const leftDown = this.cursors?.left.isDown || this.keyA?.isDown;
+      const rightDown = this.cursors?.right.isDown || this.keyD?.isDown;
+      if (leftDown && !rightDown) {
+        this.facingDir = -1;
+      } else if (rightDown && !leftDown) {
+        this.facingDir = 1;
+      } else if (this.pointerDragActive) {
+        const diff = this.pointerTargetX - this.player.x;
+        if (Math.abs(diff) > 4) {
+          this.facingDir = diff > 0 ? 1 : -1;
+        }
       }
     }
 
     this.dashEndTime = this.elapsedMs + DASH_DURATION_MS;
     this.dashCooldownUntil = this.elapsedMs + DASH_COOLDOWN_MS;
-    this.player.play('customer-dash');
+    this.player.play(`${this.characterId}-dash`);
     audioSystem.playDash();
 
     this.tweens.killTweensOf(this.player);
@@ -1743,7 +1787,7 @@ export class GameScene extends Phaser.Scene {
     this.powerUpSystem.checkFeverTrigger(0);
     this.invulnUntil = this.elapsedMs + INVULN_DURATION_MS;
     this.hurtAnimUntil = this.elapsedMs + 340;
-    this.player.play('customer-hurt');
+    this.player.play(`${this.characterId}-hurt`);
     audioSystem.playBombHit(1.0);
     audioSystem.playVoiceAduh();
 
@@ -2089,6 +2133,7 @@ export class GameScene extends Phaser.Scene {
       pasarMalamUnlocked: storageSystem.isPasarMalamUnlocked(),
       magnetActive: this.powerUpSystem.isMagnetActive(),
       feverActive: this.powerUpSystem.isFeverActive(),
+      selectedCharacter: this.characterId,
     });
   }
 }

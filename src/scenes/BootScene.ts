@@ -1,5 +1,6 @@
 import Phaser from 'phaser';
 import { audioSystem } from '../systems/AudioSystem';
+import { PLAYABLE_CHARACTERS } from '../systems/CharacterSystem';
 import { FONT_FAMILY, NATIVE_HEIGHT, NATIVE_WIDTH, PALETTE, setDebugState } from '../types/game';
 
 const AUDIO_ASSETS = [
@@ -84,6 +85,14 @@ export class BootScene extends Phaser.Scene {
       frameWidth: 48,
       frameHeight: 56,
     });
+    this.load.spritesheet('anep', 'assets/sprites/anep-sheet.png', {
+      frameWidth: 48,
+      frameHeight: 56,
+    });
+    this.load.spritesheet('uncle', 'assets/sprites/uncle-sheet.png', {
+      frameWidth: 48,
+      frameHeight: 56,
+    });
 
     // Individual 28x28 food, hazard, and HUD sprites
     for (const key of ITEM_SPRITES) {
@@ -151,40 +160,43 @@ export class BootScene extends Phaser.Scene {
       });
     }
 
-    if (!this.anims.exists('customer-idle')) {
-      this.anims.create({
-        key: 'customer-idle',
-        frames: [{ key: 'customer', frame: 0 }],
-        frameRate: 4,
-        repeat: -1,
-      });
-    }
-    if (!this.anims.exists('customer-run')) {
-      this.anims.create({
-        key: 'customer-run',
-        frames: [
-          { key: 'customer', frame: 0 },
-          { key: 'customer', frame: 1 },
-        ],
-        frameRate: 10,
-        repeat: -1,
-      });
-    }
-    if (!this.anims.exists('customer-dash')) {
-      this.anims.create({
-        key: 'customer-dash',
-        frames: [{ key: 'customer', frame: 2 }],
-        frameRate: 8,
-        repeat: 0,
-      });
-    }
-    if (!this.anims.exists('customer-hurt')) {
-      this.anims.create({
-        key: 'customer-hurt',
-        frames: [{ key: 'customer', frame: 3 }],
-        frameRate: 8,
-        repeat: 0,
-      });
+    for (const charDef of PLAYABLE_CHARACTERS) {
+      const key = charDef.spriteKey;
+      if (!this.anims.exists(`${key}-idle`)) {
+        this.anims.create({
+          key: `${key}-idle`,
+          frames: [{ key, frame: 0 }],
+          frameRate: 4,
+          repeat: -1,
+        });
+      }
+      if (!this.anims.exists(`${key}-run`)) {
+        this.anims.create({
+          key: `${key}-run`,
+          frames: [
+            { key, frame: 0 },
+            { key, frame: 1 },
+          ],
+          frameRate: 10,
+          repeat: -1,
+        });
+      }
+      if (!this.anims.exists(`${key}-dash`)) {
+        this.anims.create({
+          key: `${key}-dash`,
+          frames: [{ key, frame: 2 }],
+          frameRate: 8,
+          repeat: 0,
+        });
+      }
+      if (!this.anims.exists(`${key}-hurt`)) {
+        this.anims.create({
+          key: `${key}-hurt`,
+          frames: [{ key, frame: 3 }],
+          frameRate: 8,
+          repeat: 0,
+        });
+      }
     }
   }
 }

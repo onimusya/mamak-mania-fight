@@ -39,6 +39,7 @@ export class TitleScene extends Phaser.Scene {
     const mamakBest = storageSystem.getBestScore('mamak');
     const pasarBest = storageSystem.getBestScore('pasar-malam');
     const pasarUnlocked = storageSystem.isPasarMalamUnlocked();
+    const selectedChar = storageSystem.getSelectedCharacter();
 
     setDebugState({
       scene: 'TitleScene',
@@ -56,6 +57,7 @@ export class TitleScene extends Phaser.Scene {
       bossState: 'idle',
       muted: audioSystem.isMuted(),
       pasarMalamUnlocked: pasarUnlocked,
+      selectedCharacter: selectedChar,
     });
 
     // Day Mamak background + hidden Pasar Malam preview layer for hover
@@ -80,10 +82,11 @@ export class TitleScene extends Phaser.Scene {
     drawPixelLeafCluster(decor, 118, 22, false);
     drawPixelLeafCluster(decor, 362, 22, true);
 
-    // Animated Customer preview in the foreground
-    const customer = this.add.sprite(66, 204, 'customer', 0).setDepth(4);
+    // Animated Selected Hero preview in the foreground
+    const heroPreview = this.add.sprite(66, 204, selectedChar, 0).setDepth(4);
+    heroPreview.play(`${selectedChar}-idle`);
     this.tweens.add({
-      targets: customer,
+      targets: heroPreview,
       y: 202,
       duration: 550,
       yoyo: true,
@@ -281,7 +284,7 @@ export class TitleScene extends Phaser.Scene {
     }).setDepth(10);
 
     const controlsHint = isCoarsePointer
-      ? 'DRAG TO MOVE  |  TAP DASH'
+      ? 'DRAG: MOVE  |  SWIPE OR TAP: DASH'
       : 'A/D OR ARROWS: MOVE  |  SPACE/SHIFT: DASH  |  P: PAUSE';
 
     this.add

@@ -97,3 +97,15 @@ Chronological record of completed tasks, subagent owners, critic verdicts, and c
   - Built Stardew-style carved-wood `MenuBookScene.ts` (`DISHES`, `BADGES`, `TOP 5` tabs) accessible from `TitleScene` and `GameOverScene`.
   - Wired in-run dish/stat tracking + badge unlock celebration toasts in `GameScene.ts` and interactive 3-letter arcade initials picker (`▲`/`▼` + keyboard A–Z + `SAVE`) on `GameOverScene.ts`.
   - Verified live (`50/50` HTTP 200, 0 console errors, end-to-end Top-5 save & reload persistence, Desktop `1280×720` & Mobile `390×844`) and **45/45 Vitest tests** + `tsc --noEmit && vite build` passed.
+
+---
+
+## 2026-11-29 — Task 007: Unlockable Playable Characters & Mobile Swipe-to-Dash
+- **Builder:** Character & Swipe-to-Dash Builder (`self`) + Unlockable Character Pixel Artist (`image-generator`)
+- **Critic:** HEROES Character QA Critic (`browser`, fresh context)
+- **Status:** Done (**PASS**)
+- **Summary:**
+  - Generated & valley-sliced transparent 4-frame 16-bit sprite sheets for **Waiter Anep** (`anep-sheet.png`) and **Batik Uncle** (`uncle-sheet.png`).
+  - Built `CharacterSystem.ts` + backward-compatible `selectedCharacter` persistence in `StorageSystem.ts`.
+  - Added 4th **`HEROES`** tab in `MenuBookScene.ts`, wired selected character animations into `BootScene`, `TitleScene`, and `GameScene`, and added one-handed mobile horizontal **swipe-to-dash** (`|dx| >= 28px` within `200ms`).
+  - Verified live (`50/50` HTTP 200, 0 console errors, Batik Uncle selection, reload persistence, active gameplay & mobile `390×844`) and **51/51 Vitest tests** + `tsc --noEmit && vite build` passed.

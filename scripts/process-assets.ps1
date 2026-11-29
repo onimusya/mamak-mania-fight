@@ -150,6 +150,106 @@ public static class SpriteProcessor {
         return frame;
     }
 
+    public static void ProcessHorizontalSheetSmart(string inputPath, int cols, int frameW, int frameH, bool bottomAlign, string outSheetPath) {
+        using (Bitmap src = new Bitmap(inputPath)) {
+            int w = src.Width;
+            int h = src.Height;
+            // Remove all pure magenta globally (safe for characters with no magenta clothing)
+            Bitmap clean = new Bitmap(w, h, PixelFormat.Format32bppArgb);
+            using (Graphics g = Graphics.FromImage(clean)) {
+                g.DrawImage(src, new Rectangle(0, 0, w, h));
+            }
+            BitmapData data = clean.LockBits(new Rectangle(0, 0, w, h), ImageLockMode.ReadWrite, PixelFormat.Format32bppArgb);
+            int bytes = Math.Abs(data.Stride) * h;
+            byte[] px = new byte[bytes];
+            Marshal.Copy(data.Scan0, px, 0, bytes);
+            int stride = data.Stride;
+            int[] colCounts = new int[w];
+
+            for (int y = 0; y < h; y++) {
+                for (int x = 0; x < w; x++) {
+                    int off = y * stride + x * 4;
+                    byte b = px[off], g = px[off + 1], r = px[off + 2];
+                    if (IsMagenta(r, g, b)) {
+                        px[off] = 0; px[off + 1] = 0; px[off + 2] = 0; px[off + 3] = 0;
+                    } else {
+                        colCounts[x]++;
+                    }
+                }
+            }
+
+            // Second pass: clear 1px magenta fringe adjacent to transparent
+            for (int y = 1; y < h - 1; y++) {
+                for (int x = 1; x < w - 1; x++) {
+                    int off = y * stride + x * 4;
+                    if (px[off + 3] == 0) continue;
+                    bool adjTrans = px[off - 1] == 0 || px[off + 7] == 0 || px[off - stride + 3] == 0 || px[off + stride + 3] == 0;
+                    if (!adjTrans) continue;
+                    byte b = px[off], g = px[off + 1], r = px[off + 2];
+                    if (IsMagentaFringe(r, g, b)) {
+                        px[off] = 0; px[off + 1] = 0; px[off + 2] = 0; px[off + 3] = 0;
+                    }
+                }
+            }
+
+            Marshal.Copy(px, 0, data.Scan0, bytes);
+            clean.UnlockBits(data);
+
+            // Find the (cols - 1) lowest-density vertical split valleys near expected boundaries
+            int[] splits = new int[cols + 1];
+            splits[0] = 0;
+            splits[cols] = w;
+            for (int i = 1; i < cols; i++) {
+                int expected = (w * i) / cols;
+                int searchRadius = w / (cols * 4);
+                int bestX = expected;
+                int bestCount = int.MaxValue;
+                for (int x = Math.Max(1, expected - searchRadius); x <= Math.Min(w - 2, expected + searchRadius); x++) {
+                    if (colCounts[x] < bestCount) {
+                        bestCount = colCounts[x];
+                        bestX = x;
+                    }
+                }
+                splits[i] = bestX;
+            }
+
+            using (Bitmap outSheet = new Bitmap(frameW * cols, frameH, PixelFormat.Format32bppArgb)) {
+                using (Graphics g = Graphics.FromImage(outSheet)) {
+                    g.Clear(Color.Transparent);
+                    for (int c = 0; c < cols; c++) {
+                        int sx = splits[c];
+                        int sw = Math.Max(1, splits[c + 1] - sx);
+                        // Find tight opaque bounding box inside [sx, sx+sw)
+                        int minX = sx + sw, minY = h, maxX = -1, maxY = -1;
+                        for (int y = 0; y < h; y++) {
+                            for (int x = sx; x < sx + sw; x++) {
+                                if (px[y * stride + x * 4 + 3] > 0) {
+                                    if (x < minX) minX = x;
+                                    if (y < minY) minY = y;
+                                    if (x > maxX) maxX = x;
+                                    if (y > maxY) maxY = y;
+                                }
+                            }
+                        }
+                        if (maxX < minX || maxY < minY) continue;
+                        int cw = maxX - minX + 1;
+                        int ch = maxY - minY + 1;
+                        using (Bitmap cropped = new Bitmap(cw, ch, PixelFormat.Format32bppArgb)) {
+                            using (Graphics cg = Graphics.FromImage(cropped)) {
+                                cg.DrawImage(clean, new Rectangle(0, 0, cw, ch), new Rectangle(minX, minY, cw, ch), GraphicsUnit.Pixel);
+                            }
+                            using (Bitmap fitted = FitIntoFrame(cropped, frameW, frameH, bottomAlign, 2)) {
+                                g.DrawImage(fitted, new Rectangle(c * frameW, 0, frameW, frameH));
+                            }
+                        }
+                    }
+                }
+                outSheet.Save(outSheetPath, ImageFormat.Png);
+            }
+            clean.Dispose();
+        }
+    }
+
     public static void ProcessHorizontalSheet(string inputPath, int cols, int frameW, int frameH, bool bottomAlign, string outSheetPath) {
         using (Bitmap src = new Bitmap(inputPath)) {
             int cellW = src.Width / cols;
@@ -243,6 +343,18 @@ if (Test-Path "$root\assets\sprites\powerups-sheet-raw.jpg") {
     $powerupNames = @("milo-dino", "kopi-o")
     [SpriteProcessor]::ProcessItemsGrid("$root\assets\sprites\powerups-sheet-raw.jpg", 2, 1, 28, 28, $powerupNames, "$root\public\assets\sprites", "$root\public\assets\sprites\powerups-sheet.png")
     Copy-Item "$root\public\assets\sprites\powerups-sheet.png" "$root\assets\sprites\powerups-sheet.png" -Force
+}
+
+if (Test-Path "$root\assets\sprites\anep-sheet-raw.jpg") {
+    Write-Host "Processing anep-sheet (4 frames @ 48x56, smart valley split)..."
+    [SpriteProcessor]::ProcessHorizontalSheetSmart("$root\assets\sprites\anep-sheet-raw.jpg", 4, 48, 56, $true, "$root\public\assets\sprites\anep-sheet.png")
+    Copy-Item "$root\public\assets\sprites\anep-sheet.png" "$root\assets\sprites\anep-sheet.png" -Force
+}
+
+if (Test-Path "$root\assets\sprites\uncle-sheet-raw.jpg") {
+    Write-Host "Processing uncle-sheet (4 frames @ 48x56, smart valley split)..."
+    [SpriteProcessor]::ProcessHorizontalSheetSmart("$root\assets\sprites\uncle-sheet-raw.jpg", 4, 48, 56, $true, "$root\public\assets\sprites\uncle-sheet.png")
+    Copy-Item "$root\public\assets\sprites\uncle-sheet.png" "$root\assets\sprites\uncle-sheet.png" -Force
 }
 
 Write-Host "All assets processed successfully!"
