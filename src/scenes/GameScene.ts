@@ -173,7 +173,7 @@ export class GameScene extends Phaser.Scene {
 
     // Start upbeat 16-bit BGM
     audioSystem.setBossTempo(false);
-    audioSystem.startBgm();
+    audioSystem.startBgm(this.mode);
 
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
       audioSystem.setBossTempo(false);

@@ -63,3 +63,13 @@ Chronological record of completed tasks, subagent owners, critic verdicts, and c
   - Applied all Phase 2 Critic polish fixes: Chef remains fiery red throughout full Angry Chef telegraph + 5-throw barrage; Golden Starburst Combo Badge pops cleanly off bottom-right of Score plaque; removed compact `SFX` button line artifact and Title amber halo; crisp `"MALAYSIAN STREET ARCADE"` subtitle.
   - Vitest: **30/30 tests passed** across 6 test suites; `tsc --noEmit && vite build` exited 0; live Critic verified Desktop (`1280×720`), reload persistence, Pasar Malam gameplay, and Mobile (`390×844`) with **0 console errors** and **50/50 HTTP 200** requests.
 - **Release Status:** Complete & ready to play!
+
+---
+
+## 2026-11-29 — ElevenLabs BGM & SFX Audio Upgrade
+- **Owner:** Lead Agent + ElevenLabs Audio QA Critic (`browser`)
+- **Status:** Done (**PASS**)
+- **Summary:**
+  - Generated 12 custom ElevenLabs audio assets via `scripts/generate-elevenlabs-audio.mjs`: 2 full ElevenLabs Music tracks (`bgm-mamak.mp3`, `bgm-pasar-malam.mp3`) and 10 Sound Effects (`sfx-catch.mp3`, `sfx-teh-tarik.mp3`, `sfx-dash.mp3`, `sfx-miss.mp3`, `sfx-bomb.mp3`, `sfx-boss-warning.mp3`, `sfx-button.mp3`, `sfx-locked.mp3`, `sfx-unlock.mp3`, `sfx-gameover.mp3`).
+  - Upgraded `BootScene.ts` and `AudioSystem.ts` to preload and play all MP3s via Phaser's `SoundManager` with bulletproof browser autoplay-unlock handling, mode-specific BGM, Angry Chef `1.12x` tempo boost, and combo pitch scaling.
+  - Verified live (`45/45` HTTP 200 including all 12 MP3s, 0 console errors) and 30/30 Vitest tests + `tsc --noEmit && vite build` green.

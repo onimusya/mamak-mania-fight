@@ -1,5 +1,21 @@
 import Phaser from 'phaser';
+import { audioSystem } from '../systems/AudioSystem';
 import { FONT_FAMILY, NATIVE_HEIGHT, NATIVE_WIDTH, PALETTE, setDebugState } from '../types/game';
+
+const AUDIO_ASSETS = [
+  'bgm-mamak',
+  'bgm-pasar-malam',
+  'sfx-catch',
+  'sfx-teh-tarik',
+  'sfx-dash',
+  'sfx-miss',
+  'sfx-bomb',
+  'sfx-boss-warning',
+  'sfx-button',
+  'sfx-locked',
+  'sfx-unlock',
+  'sfx-gameover',
+] as const;
 
 const ITEM_SPRITES = [
   'roti-canai',
@@ -66,9 +82,15 @@ export class BootScene extends Phaser.Scene {
     for (const key of ITEM_SPRITES) {
       this.load.image(key, `assets/sprites/${key}.png`);
     }
+
+    // ElevenLabs generated BGM & SFX audio assets
+    for (const key of AUDIO_ASSETS) {
+      this.load.audio(key, `assets/audio/${key}.mp3`);
+    }
   }
 
   create(): void {
+    audioSystem.attachSoundManager(this.sound);
     this.createPixelParticleTexture();
     this.createAnimations();
     this.scene.start('TitleScene');
