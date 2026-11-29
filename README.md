@@ -9,6 +9,10 @@
   Built with <strong>Phaser 3</strong>, <strong>TypeScript</strong>, and <strong>Vite</strong> — inspired by <em>Stardew Valley</em>'s warm carved-wood UI with unmistakable Malaysian street-food charm.
 </p>
 
+<p align="center">
+  <a href="https://onimusya.github.io/mamak-mania-fight/"><strong>▶ Play Live on GitHub Pages</strong></a>
+</p>
+
 ---
 
 ## Features
