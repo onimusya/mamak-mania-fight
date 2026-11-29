@@ -1128,7 +1128,7 @@ export class GameScene extends Phaser.Scene {
         if (data.def.kind === 'food' || data.def.kind === 'bonus') {
           this.handleFoodMiss(item, data);
         } else {
-          this.destroyItemWithExtras(item, data);
+          this.handleBombGroundDetonate(item, data);
         }
       }
     }
@@ -1223,25 +1223,165 @@ export class GameScene extends Phaser.Scene {
     this.syncHud(false, false);
   }
 
+  private handleBombGroundDetonate(
+    item: Phaser.Physics.Arcade.Sprite,
+    data: FallingItemData,
+  ): void {
+    const x = Math.round(item.x);
+    const y = GROUND_MISS_Y - 4;
+    const isMercun = data.def.key === 'mercun';
+    this.destroyItemWithExtras(item, data);
+
+    if (this.isEnding) {
+      return;
+    }
+
+    audioSystem.playBombHit(0.5);
+    this.cameras.main.shake(90, 0.004);
+    this.spawnBombExplosion(x, y, false, isMercun);
+  }
+
   private handleBombHit(item: Phaser.Physics.Arcade.Sprite, data: FallingItemData): void {
     const x = Math.round(item.x);
     const y = Math.round(item.y);
+    const isMercun = data.def.key === 'mercun';
     this.destroyItemWithExtras(item, data);
 
     const result = this.scoreSystem.hitBomb();
     this.invulnUntil = this.elapsedMs + INVULN_DURATION_MS;
     this.hurtAnimUntil = this.elapsedMs + 340;
     this.player.play('customer-hurt');
-    audioSystem.playBombHit();
+    audioSystem.playBombHit(1.0);
 
-    this.cameras.main.shake(180, 0.01);
-    this.spawnFloatingText(x, y - 12, 'BOOM! -1', PALETTE.hex.chiliRed, 8);
-    this.spawnBurst(x, y, PALETTE.chiliRed, 7);
-    this.spawnBurst(x, y, 0xff8c24, 6);
+    this.cameras.main.shake(220, 0.014);
+    this.cameras.main.flash(110, 255, 110, 40, false);
+    this.spawnBombExplosion(x, y, true, isMercun);
+    this.spawnFloatingText(x, y - 16, 'BOOM! -1', PALETTE.hex.chiliRed, 9);
     this.syncHud(false, false);
 
     if (result.isGameOver) {
       this.endRun();
+    }
+  }
+
+  private spawnBombExplosion(
+    x: number,
+    y: number,
+    isDirectHit: boolean,
+    isMercun: boolean,
+  ): void {
+    const scale = isDirectHit ? 1.15 : 0.82;
+
+    // 1. Temporary pixel scorch mark on floor
+    const scorchY = isDirectHit ? Math.min(GROUND_MISS_Y - 2, y + 12) : GROUND_MISS_Y - 2;
+    const scorch = this.add.graphics().setDepth(3);
+    scorch.fillStyle(PALETTE.woodOutline, 0.45);
+    scorch.fillEllipse(x, scorchY, Math.round(28 * scale), Math.round(9 * scale));
+    scorch.fillStyle(0x1a0e09, 0.35);
+    scorch.fillEllipse(x, scorchY, Math.round(16 * scale), Math.round(5 * scale));
+    this.tweens.add({
+      targets: scorch,
+      alpha: 0,
+      duration: 1800,
+      delay: 350,
+      ease: 'Quad.easeIn',
+      onComplete: () => scorch.destroy(),
+    });
+
+    // 2. Jagged 16-bit starburst blast ring
+    const blastRing = this.add.graphics().setPosition(x, y).setDepth(23);
+    drawStarburstBadge(
+      blastRing,
+      0,
+      0,
+      Math.round(18 * scale),
+      isMercun ? PALETTE.chiliRed : 0xff7b1c,
+      PALETTE.woodOutline,
+      PALETTE.goldAccent,
+    );
+    blastRing.setScale(0.35);
+    this.tweens.add({
+      targets: blastRing,
+      scaleX: 1.55,
+      scaleY: 1.55,
+      alpha: 0,
+      angle: isMercun ? 35 : 22,
+      duration: isDirectHit ? 260 : 210,
+      ease: 'Cubic.easeOut',
+      onComplete: () => blastRing.destroy(),
+    });
+
+    // 3. White-hot -> gold fireball flash core
+    const core = this.add.graphics().setPosition(x, y).setDepth(24);
+    core.fillStyle(0xfff8d6, 1);
+    core.fillCircle(0, 0, Math.round(11 * scale));
+    core.fillStyle(PALETTE.goldAccent, 0.9);
+    core.fillCircle(0, 0, Math.round(15 * scale));
+    core.fillStyle(0xfff8d6, 1);
+    core.fillCircle(0, 0, Math.round(8 * scale));
+    core.setScale(0.4);
+    this.tweens.add({
+      targets: core,
+      scaleX: 1.35,
+      scaleY: 1.35,
+      alpha: 0,
+      duration: 190,
+      ease: 'Quad.easeOut',
+      onComplete: () => core.destroy(),
+    });
+
+    // 4. Chunky rising pixel smoke clouds
+    const smokeCount = isDirectHit ? 7 : 5;
+    for (let i = 0; i < smokeCount; i++) {
+      const ox = Phaser.Math.Between(-12, 12) * scale;
+      const oy = Phaser.Math.Between(-8, 6) * scale;
+      const radius = Phaser.Math.Between(5, 9) * scale;
+      const smokeColor = i % 2 === 0 ? 0x54443c : 0x8c7b70;
+      const puff = this.add.graphics().setPosition(x + ox, y + oy).setDepth(21);
+      puff.fillStyle(PALETTE.woodOutline, 0.85);
+      puff.fillCircle(0, 0, radius + 1.5);
+      puff.fillStyle(smokeColor, 0.9);
+      puff.fillCircle(0, 0, radius);
+      puff.setScale(0.5);
+      this.tweens.add({
+        targets: puff,
+        x: puff.x + Phaser.Math.Between(-14, 14),
+        y: puff.y - Phaser.Math.Between(14, 26),
+        scaleX: 1.3,
+        scaleY: 1.3,
+        alpha: 0,
+        duration: Phaser.Math.Between(360, 520),
+        delay: i * 18,
+        ease: 'Quad.easeOut',
+        onComplete: () => puff.destroy(),
+      });
+    }
+
+    // 5. Radial fiery sparks & embers (extra festive red/gold crackles for Mercun)
+    const sparkCount = isDirectHit ? 16 : 11;
+    const sparkPalette = isMercun
+      ? [PALETTE.chiliRed, PALETTE.goldAccent, 0xfff8d6, 0xff4d4d]
+      : [PALETTE.chiliRed, 0xff8c24, PALETTE.goldAccent, 0xfff8d6];
+    for (let i = 0; i < sparkCount; i++) {
+      const tint = sparkPalette[i % sparkPalette.length];
+      const spark = this.add
+        .image(x, y, 'px')
+        .setTint(tint)
+        .setScale(Phaser.Math.FloatBetween(1.4, 2.4) * scale)
+        .setDepth(25);
+      const angle = (Math.PI * 2 * i) / sparkCount + Phaser.Math.FloatBetween(-0.25, 0.25);
+      const dist = Phaser.Math.Between(16, isDirectHit ? 38 : 28);
+      this.tweens.add({
+        targets: spark,
+        x: x + Math.cos(angle) * dist,
+        y: y + Math.sin(angle) * dist - 4,
+        alpha: 0,
+        scaleX: 0.4,
+        scaleY: 0.4,
+        duration: Phaser.Math.Between(240, 380),
+        ease: 'Cubic.easeOut',
+        onComplete: () => spark.destroy(),
+      });
     }
   }
 

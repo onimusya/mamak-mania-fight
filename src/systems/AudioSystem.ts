@@ -155,8 +155,8 @@ export class AudioSystem {
     this.playSfx('sfx-miss', 0.55, 1.0);
   }
 
-  playBombHit(): void {
-    this.playSfx('sfx-bomb', 0.8, 1.0);
+  playBombHit(volumeScale = 1.0): void {
+    this.playSfx('sfx-bomb', 0.8 * volumeScale, volumeScale < 1 ? 1.08 : 1.0);
   }
 
   playBossWarning(): void {
