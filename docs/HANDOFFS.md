@@ -157,3 +157,15 @@ Chronological record of completed tasks, subagent owners, critic verdicts, and c
   - Created edge-to-edge Malaysian themed portrait top/bottom backdrops (`mobile-portrait-top.jpg`, `mobile-portrait-bottom.jpg`) replacing dark letterbox bars on portrait phones (`@media (orientation: portrait) and (max-width: 900px)`).
   - Built `VirtualInput.ts` and `MobilePortraitDeck.ts` with a carved-wood **Directional Joystick (`MOVE`)** and chunky green **`DASH` (`BURST`)** arcade button wired into `GameScene.ts` (auto-hiding the duplicate in-canvas `DASH` button in portrait mode, and 100% hidden on desktop `1280×720`).
   - Verified live (`0` console errors, `0` failed requests, live joystick right/left movement & DASH burst at `390×844`, clean desktop `1280×720`) and **71/71 Vitest tests** + `tsc --noEmit && vite build` passed.
+
+---
+
+## 2026-11-29 — XP Progress Bar, Slower Leveling, 4 Malaysian Restaurants & Escalating Hazards
+- **Builder:** XP Leveling, Restaurants & Hazards Builder (`self`) + `gemini-3.1-flash-image` (`media-gen`)
+- **Critic:** XP & Multi-Restaurant QA Critic (`browser`, fresh context)
+- **Status:** Done (**PASS** — 0 visual defects)
+- **Summary:**
+  - Replaced rapid score/time jumps with slower XP-based leveling (`360 XP` → Lv. 2, `+520 XP` → Lv. 3, `+680 XP` → Lv. 4, `+850 XP` endless) and added a carved-wood **Level + XP Progress Bar** plaque (`LV. X [████░░░░]`) on the HUD.
+  - Generated & wired 3 new Malaysian restaurant backgrounds with per-restaurant counter occlusion transitions: **Nyonya Kopitiam** (`bg-kopitiam-lv2.png`), **Jalan Alor Hawker** (`bg-hawker-lv3.png`), and **Wok Hei Rooftop** (`bg-wokhei-lv4.png`).
+  - Generated & wired 3 new level-unlocked damaging hazards: **Chili Grenade** (`grenade.png` @ LV. 2+), fast diagonal **Firework Rocket** (`rocket.png` @ LV. 3+), and spinning **Flaming Wok** (`flaming-wok.png` @ LV. 4+).
+  - Verified live (`0` console errors, `0` failed requests, LV. 1 XP bar fill, LV. 2 Nyonya Kopitiam transition with Makcik Leha occluded behind counter & Chili Grenade spawns) and **75/75 Vitest tests** + `tsc --noEmit && vite build` passed.

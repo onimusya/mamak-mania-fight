@@ -11,8 +11,10 @@ import {
 } from '../systems/DifficultySystem';
 import {
   type ChefKey,
-  computeLevelForProgress,
   getLevelConfig,
+  getRestaurantForModeAndLevel,
+  getXpProgressForTotal,
+  XP_REWARDS,
 } from '../systems/LevelSystem';
 import {
   canSpawnKopiO,
@@ -40,7 +42,7 @@ import {
   formatTimeMMSS,
   type GameMode,
   getFoodsForModeAndLevel,
-  getHazardForMode,
+  getHazardsForModeAndLevel,
   KOPI_O_DEF,
   MILO_DINO_DEF,
   NATIVE_HEIGHT,
@@ -77,8 +79,6 @@ const CHEF_MIN_X = 110;
 const CHEF_MAX_X = 370;
 const MAMAK_CHEF_Y = 98;
 const MAMAK_THROW_ORIGIN_Y = 108;
-const PASAR_CHEF_Y = 68;
-const PASAR_THROW_ORIGIN_Y = 78;
 
 const PASAR_FAIRY_LIGHTS: ReadonlyArray<[number, number]> = [
   [18, 56], [42, 48], [74, 34], [108, 18], [142, 22], [174, 14],
@@ -107,8 +107,13 @@ export class GameScene extends Phaser.Scene {
   private vipOrderSystem!: VipOrderSystem;
   private weatherSystem!: WeatherSystem;
 
+  private bgImage!: Phaser.GameObjects.Image;
+  private counterOverlay!: Phaser.GameObjects.Image;
+  private pasarFairyLights: Phaser.GameObjects.Arc[] = [];
   private chef!: Phaser.GameObjects.Sprite;
   private currentLevel = 1;
+  private totalXp = 0;
+  private currentRestaurantName = 'MAMAK STALL';
   private activeChefKey: ChefKey = 'chef';
   private chefY = MAMAK_CHEF_Y;
   private throwOriginY = MAMAK_THROW_ORIGIN_Y;
@@ -168,6 +173,9 @@ export class GameScene extends Phaser.Scene {
   private comboBadgeText!: Phaser.GameObjects.Text;
   private levelBadgeContainer!: Phaser.GameObjects.Container;
   private levelBadgeText!: Phaser.GameObjects.Text;
+  private xpBarFill!: Phaser.GameObjects.Graphics;
+  private xpBarPulseFill!: Phaser.GameObjects.Graphics;
+  private lastRenderedXpRatio = -1;
   private soundButton!: WoodButtonHandle;
   private pauseButton!: WoodButtonHandle;
   private dashBarBg!: Phaser.GameObjects.Graphics;
@@ -237,9 +245,14 @@ export class GameScene extends Phaser.Scene {
     this.oyenPettedThisVisit = false;
     this.vipSlipOrderId = -1;
     this.vipItemCounters = [];
-    this.chefY = this.mode === 'pasar-malam' ? PASAR_CHEF_Y : MAMAK_CHEF_Y;
-    this.throwOriginY = this.mode === 'pasar-malam' ? PASAR_THROW_ORIGIN_Y : MAMAK_THROW_ORIGIN_Y;
+    const initialStage = getRestaurantForModeAndLevel(this.mode, 1);
+    this.chefY = initialStage.chefY;
+    this.throwOriginY = initialStage.throwOriginY;
     this.currentLevel = 1;
+    this.totalXp = 0;
+    this.currentRestaurantName = initialStage.restaurantName;
+    this.lastRenderedXpRatio = -1;
+    this.pasarFairyLights = [];
     this.activeChefKey = 'chef';
     this.chefBaseX = 240;
     this.chefDir = 1;
@@ -284,8 +297,8 @@ export class GameScene extends Phaser.Scene {
 
     // Background (480x270)
     const isPasarMalam = this.mode === 'pasar-malam';
-    const bgKey = isPasarMalam ? 'bg-pasar-malam' : 'bg-mamak-day';
-    this.add.image(0, 0, bgKey).setOrigin(0, 0).setDepth(0);
+    const bgKey = initialStage.bgKey;
+    this.bgImage = this.add.image(0, 0, bgKey).setOrigin(0, 0).setDepth(0);
 
     // Twinkling warm golden fairy lights in Pasar Malam night-market mode
     if (isPasarMalam) {
@@ -297,12 +310,10 @@ export class GameScene extends Phaser.Scene {
     this.chef.play(`${this.activeChefKey}-walk`);
 
     // Foreground wooden counter overlay so Chef stands genuinely behind the counter
-    const counterCropY = isPasarMalam ? 82 : 115;
-    const counterCropH = isPasarMalam ? 32 : 48;
-    this.add
+    this.counterOverlay = this.add
       .image(0, 0, bgKey)
       .setOrigin(0, 0)
-      .setCrop(0, counterCropY, NATIVE_WIDTH, counterCropH)
+      .setCrop(0, initialStage.counterCropY, NATIVE_WIDTH, initialStage.counterCropH)
       .setDepth(7);
 
     // Selected playable character along the tiled floor (with Hero Perk tray width)
@@ -359,6 +370,7 @@ export class GameScene extends Phaser.Scene {
 
     if (!this.isEnding) {
       this.elapsedMs += dt;
+      this.addXp(XP_REWARDS.perSecond * (dt / 1000), false);
       const powerUpTick = this.powerUpSystem.update(dt);
       if (powerUpTick.feverEnded) {
         this.onSambalFeverEnd();
@@ -461,24 +473,43 @@ export class GameScene extends Phaser.Scene {
     this.comboBadgeContainer.add([this.comboBadgeBg, this.comboBadgeText]);
     this.redrawComboBadge(1);
 
-    // Compact golden carved-wood Level badge neatly tucked below Score plaque (zero overlap with center banners or combo starburst)
-    this.levelBadgeContainer = this.add.container(414, 46).setDepth(23);
-    const levelBg = createWoodPanel(this, -24, -8, 48, 16, {
+    // Sleek Stardew carved-wood Level + XP Progress Bar plaque below Score plaque (x: 344..450, y: 46 — cleanly left of x1 starburst at 466, 34)
+    this.levelBadgeContainer = this.add.container(397, 46).setDepth(23);
+    const levelBg = createWoodPanel(this, -53, -8, 106, 16, {
       fillColor: PALETTE.woodDark,
       frameColor: PALETTE.goldAccent,
       highlightColor: 0xffe066,
       shadowColor: PALETTE.woodOutline,
     });
     this.levelBadgeText = this.add
-      .text(0, 0, 'LV.1', {
+      .text(-48, 0, 'LV.1', {
         fontFamily: FONT_FAMILY,
         fontSize: '6px',
         color: PALETTE.hex.goldAccent,
         stroke: PALETTE.hex.woodOutline,
         strokeThickness: 2,
       })
-      .setOrigin(0.5);
-    this.levelBadgeContainer.add([levelBg, this.levelBadgeText]);
+      .setOrigin(0, 0.5);
+
+    const xpBarTrough = this.add.graphics();
+    xpBarTrough.fillStyle(PALETTE.woodOutline, 1);
+    xpBarTrough.fillRect(-17, -4, 65, 8);
+    xpBarTrough.fillStyle(PALETTE.parchmentShade, 1);
+    xpBarTrough.fillRect(-16, -3, 63, 6);
+    xpBarTrough.fillStyle(PALETTE.parchment, 0.7);
+    xpBarTrough.fillRect(-16, -3, 63, 2);
+
+    this.xpBarFill = this.add.graphics();
+    this.xpBarPulseFill = this.add.graphics().setAlpha(0);
+
+    this.levelBadgeContainer.add([
+      levelBg,
+      this.levelBadgeText,
+      xpBarTrough,
+      this.xpBarFill,
+      this.xpBarPulseFill,
+    ]);
+    this.updateXpBarVisual(0);
 
     // Dash cooldown bar under the player
     this.dashBarBg = this.add.graphics().setDepth(18);
@@ -540,10 +571,12 @@ export class GameScene extends Phaser.Scene {
   }
 
   private setupPasarFairyLights(): void {
+    this.pasarFairyLights = [];
     PASAR_FAIRY_LIGHTS.forEach(([lx, ly], idx) => {
       const glow = this.add
         .circle(lx, ly, idx % 3 === 0 ? 3.5 : 2.5, 0xffe066, 0.2)
         .setDepth(3);
+      this.pasarFairyLights.push(glow);
       this.tweens.add({
         targets: glow,
         alpha: { from: 0.16, to: 0.68 },
@@ -886,6 +919,7 @@ export class GameScene extends Phaser.Scene {
     this.spawnBurst(this.player.x, this.player.y - 16, 0xfff6d6, 6);
 
     this.hideVipOrderSlip();
+    this.addXp(XP_REWARDS.vipOrder, true);
 
     if (this.powerUpSystem.checkFeverTrigger(bonusRes.combo)) {
       this.onSambalFeverStart();
@@ -1060,7 +1094,7 @@ export class GameScene extends Phaser.Scene {
 
   private setupLevelUpBanner(): void {
     this.levelUpBannerContainer = this.add.container(NATIVE_WIDTH / 2, 54).setDepth(36);
-    const panel = createWoodPanel(this, -134, -18, 268, 36, {
+    const panel = createWoodPanel(this, -148, -19, 296, 38, {
       fillColor: PALETTE.woodDark,
       frameColor: PALETTE.goldAccent,
       highlightColor: 0xffe066,
@@ -1068,16 +1102,16 @@ export class GameScene extends Phaser.Scene {
       rivets: true,
     });
     this.levelUpTitleText = this.add
-      .text(0, -6, 'LEVEL 2! MAKCIK LEHA!', {
+      .text(0, -7, 'LEVEL 2! NYONYA KOPITIAM', {
         fontFamily: FONT_FAMILY,
-        fontSize: '8px',
+        fontSize: '7px',
         color: PALETTE.hex.goldAccent,
         stroke: PALETTE.hex.woodOutline,
         strokeThickness: 3,
       })
       .setOrigin(0.5);
     this.levelUpSubText = this.add
-      .text(0, 8, '+ KUIH LAPIS!', {
+      .text(0, 8, 'MAKCIK LEHA + GRENADES!', {
         fontFamily: FONT_FAMILY,
         fontSize: '6px',
         color: PALETTE.hex.parchment,
@@ -1091,27 +1125,116 @@ export class GameScene extends Phaser.Scene {
     this.levelUpBannerContainer.setAlpha(0);
   }
 
-  private checkLevelUp(): void {
-    const nextLevel = computeLevelForProgress(this.scoreSystem.score, this.elapsedMs / 1000);
-    if (nextLevel <= this.currentLevel) {
+  private addXp(amount: number, pulse: boolean): void {
+    if (this.isEnding || amount <= 0) {
+      return;
+    }
+    this.totalXp += amount;
+    const progress = getXpProgressForTotal(this.totalXp);
+    this.updateXpBarVisual(progress.ratio);
+    if (pulse) {
+      this.pulseXpBarGold();
+    }
+  }
+
+  private updateXpBarVisual(ratio: number): void {
+    const clamped = Phaser.Math.Clamp(ratio, 0, 1);
+    const fillW = Math.round(63 * clamped);
+    if (Math.abs(clamped - this.lastRenderedXpRatio) < 0.004 && fillW === Math.round(63 * Math.max(0, this.lastRenderedXpRatio))) {
+      return;
+    }
+    this.lastRenderedXpRatio = clamped;
+
+    this.xpBarFill.clear();
+    this.xpBarPulseFill.clear();
+    if (fillW <= 0) {
       return;
     }
 
-    this.currentLevel = nextLevel;
-    const config = getLevelConfig(this.currentLevel);
+    // Smooth pandan-gold pixel fill bar (bright pandan base + warm golden top highlight)
+    this.xpBarFill.fillStyle(PALETTE.pandanGreen, 1);
+    this.xpBarFill.fillRect(-16, -3, fillW, 6);
+    this.xpBarFill.fillStyle(0x9be54c, 1);
+    this.xpBarFill.fillRect(-16, -3, fillW, 4);
+    this.xpBarFill.fillStyle(PALETTE.goldAccent, 1);
+    this.xpBarFill.fillRect(-16, -3, fillW, 2);
+
+    this.xpBarPulseFill.fillStyle(0xffe066, 0.9);
+    this.xpBarPulseFill.fillRect(-16, -3, fillW, 6);
+  }
+
+  private pulseXpBarGold(): void {
+    this.tweens.killTweensOf(this.xpBarPulseFill);
+    this.xpBarPulseFill.setAlpha(0.9);
+    this.tweens.add({
+      targets: this.xpBarPulseFill,
+      alpha: 0,
+      duration: 240,
+      ease: 'Quad.easeOut',
+    });
+  }
+
+  private checkLevelUp(): void {
+    const progress = getXpProgressForTotal(this.totalXp);
+    this.updateXpBarVisual(progress.ratio);
+    if (progress.level <= this.currentLevel) {
+      return;
+    }
+
+    this.currentLevel = progress.level;
+    const config = getLevelConfig(this.currentLevel, this.mode);
+    const stage = config.restaurant;
+    this.currentRestaurantName = stage.restaurantName;
     this.activeChefKey = config.chefKey;
 
-    // Update & bounce compact HUD LV badge
+    // Update & bounce HUD LV + XP plaque
     this.levelBadgeText.setText(`LV.${this.currentLevel}`);
+    this.lastRenderedXpRatio = -1;
+    this.updateXpBarVisual(progress.ratio);
+    this.pulseXpBarGold();
     this.tweens.killTweensOf(this.levelBadgeContainer);
     this.levelBadgeContainer.setScale(1);
     this.tweens.add({
       targets: this.levelBadgeContainer,
-      scale: 1.32,
+      scale: 1.18,
       duration: 150,
       yoyo: true,
       ease: 'Back.easeOut',
     });
+
+    // Smooth restaurant background & counter transition when entering a new venue
+    if (this.bgImage.texture.key !== stage.bgKey) {
+      const prevBgKey = this.bgImage.texture.key;
+      const crossfadeOverlay = this.add.image(0, 0, prevBgKey).setOrigin(0, 0).setDepth(1);
+      this.bgImage.setTexture(stage.bgKey);
+      this.counterOverlay
+        .setTexture(stage.bgKey)
+        .setCrop(0, stage.counterCropY, NATIVE_WIDTH, stage.counterCropH);
+
+      // Hide Pasar Malam fairy lights once transitioning to a new indoor/street restaurant
+      if (stage.bgKey !== 'bg-pasar-malam' && this.pasarFairyLights.length > 0) {
+        for (const light of this.pasarFairyLights) {
+          if (light.active) {
+            this.tweens.killTweensOf(light);
+            light.setVisible(false);
+          }
+        }
+      }
+
+      this.cameras.main.flash(180, 255, 232, 160, false);
+      this.tweens.add({
+        targets: crossfadeOverlay,
+        alpha: 0,
+        duration: 420,
+        ease: 'Quad.easeOut',
+        onComplete: () => crossfadeOverlay.destroy(),
+      });
+    }
+
+    // Reposition Chef behind the new restaurant's counter
+    this.chefY = stage.chefY;
+    this.throwOriginY = stage.throwOriginY;
+    this.chef.setY(this.chefY);
 
     // Dramatic white & golden wok smoke swap behind the stall counter
     this.spawnChefSwapSmoke();
@@ -1130,12 +1253,13 @@ export class GameScene extends Phaser.Scene {
 
     audioSystem.playUnlock();
 
-    // Celebratory carved-wood Level-Up Banner (2.4s)
+    // Celebratory carved-wood Level-Up Banner (2.6s) with new restaurant & hazard callout
     const bannerY = this.bossVisualActive || this.powerUpSystem.isFeverActive() ? 88 : 54;
-    this.levelUpTitleText.setText(`LEVEL ${this.currentLevel}! ${config.chefName}!`);
-    this.levelUpSubText.setText(
-      config.newDishLabel ? `+ ${config.newDishLabel}!` : 'WOK HEI CHAOS!',
-    );
+    this.levelUpTitleText.setText(`LEVEL ${this.currentLevel}! ${stage.shortName}`);
+    const subLine = stage.newHazardLabel
+      ? `${config.chefName} + ${stage.newHazardLabel}!`
+      : `${config.chefName} + WOK HEI CHAOS!`;
+    this.levelUpSubText.setText(subLine);
 
     this.tweens.killTweensOf(this.levelUpBannerContainer);
     this.levelUpBannerContainer.setVisible(true);
@@ -1150,11 +1274,11 @@ export class GameScene extends Phaser.Scene {
       ease: 'Back.easeOut',
     });
 
-    this.spawnBurst(NATIVE_WIDTH / 2 - 122, bannerY, PALETTE.goldAccent, 7);
-    this.spawnBurst(NATIVE_WIDTH / 2 + 122, bannerY, PALETTE.goldAccent, 7);
+    this.spawnBurst(NATIVE_WIDTH / 2 - 134, bannerY, PALETTE.goldAccent, 7);
+    this.spawnBurst(NATIVE_WIDTH / 2 + 134, bannerY, PALETTE.goldAccent, 7);
 
     const shownLevel = this.currentLevel;
-    this.time.delayedCall(2400, () => {
+    this.time.delayedCall(2600, () => {
       if (!this.levelUpBannerContainer.active || this.currentLevel !== shownLevel) {
         return;
       }
@@ -1554,8 +1678,9 @@ export class GameScene extends Phaser.Scene {
     }
 
     const foods = getFoodsForModeAndLevel(this.mode, this.currentLevel);
+    const hazards = getHazardsForModeAndLevel(this.mode, this.currentLevel);
     const def: FoodDefinition = plan.isBomb
-      ? getHazardForMode(this.mode)
+      ? hazards[Phaser.Math.Between(0, hazards.length - 1)]
       : foods[Phaser.Math.Between(0, foods.length - 1)];
 
     this.spawnParabolicItem(def, elapsedSec, plan.targetX, 1.08);
@@ -1780,8 +1905,9 @@ export class GameScene extends Phaser.Scene {
     const levelConfig = getLevelConfig(this.currentLevel);
     const isBomb = Math.random() < getBombChance(elapsedSec, this.mode);
     const foods = getFoodsForModeAndLevel(this.mode, this.currentLevel);
+    const hazards = getHazardsForModeAndLevel(this.mode, this.currentLevel);
     const def: FoodDefinition = isBomb
-      ? getHazardForMode(this.mode)
+      ? hazards[Phaser.Math.Between(0, hazards.length - 1)]
       : foods[Phaser.Math.Between(0, foods.length - 1)];
 
     const spread = Math.round(getHorizontalSpread(elapsedSec, this.mode) * levelConfig.spreadFactor);
@@ -1828,20 +1954,55 @@ export class GameScene extends Phaser.Scene {
     body.setSize(20, 20);
     body.setOffset(4, 4);
 
-    const gravityY = getGravityY(elapsedSec, this.mode) * (def.gravityScale ?? 1) * speedScale;
+    let gravityY = getGravityY(elapsedSec, this.mode) * (def.gravityScale ?? 1) * speedScale;
     const launchSpeed = getLaunchSpeed(elapsedSec, this.mode) * speedScale;
-    const vy = -launchSpeed * Phaser.Math.FloatBetween(0.55, 0.85);
+    let effectiveTargetX = targetX;
+    let vy = -launchSpeed * Phaser.Math.FloatBetween(0.55, 0.85);
+    let spinSpeed = Phaser.Math.FloatBetween(-140, 140);
+
+    if (def.key === 'grenade') {
+      // Heavy fast drop (1.18x gravity from GRENADE_HAZARD)
+      vy = -launchSpeed * Phaser.Math.FloatBetween(0.42, 0.64);
+      spinSpeed = Phaser.Math.FloatBetween(-190, 190);
+    } else if (def.key === 'rocket') {
+      // High-speed diagonal swoop aimed steeply across the lane
+      const dx = effectiveTargetX - this.chef.x;
+      if (Math.abs(dx) < 75) {
+        const dir = dx >= 0 ? 1 : -1;
+        effectiveTargetX = Phaser.Math.Clamp(
+          this.chef.x + dir * Phaser.Math.Between(90, 165),
+          48,
+          432,
+        );
+      }
+      gravityY *= 1.18;
+      vy = -launchSpeed * Phaser.Math.FloatBetween(0.24, 0.42);
+      spinSpeed = 0;
+    } else if (def.key === 'flaming-wok') {
+      // Fast spinning cast-iron wok (~9.5 rad/s ≈ 545 deg/s)
+      spinSpeed = (Math.random() < 0.5 ? -1 : 1) * 545;
+    }
+
     const dy = PLAYER_Y - this.throwOriginY;
     const disc = vy * vy + 2 * gravityY * dy;
     const flightTime = (-vy + Math.sqrt(Math.max(1, disc))) / gravityY;
-    const vx = (targetX - this.chef.x) / Math.max(0.35, flightTime);
+    let vx = (effectiveTargetX - this.chef.x) / Math.max(0.35, flightTime);
+
+    if (def.key === 'rocket') {
+      vx *= 1.16;
+      vy = Math.max(vy * 0.72, -110);
+    }
 
     body.setGravityY(gravityY);
     body.setVelocity(vx, vy);
 
+    if (def.key === 'rocket') {
+      sprite.angle = Phaser.Math.RadToDeg(Math.atan2(vy, vx)) + 45;
+    }
+
     const itemData: FallingItemData = {
       def,
-      spinSpeed: Phaser.Math.FloatBetween(-140, 140),
+      spinSpeed,
       ageSec: 0,
     };
     sprite.setData('itemData', itemData);
@@ -2073,7 +2234,14 @@ export class GameScene extends Phaser.Scene {
           }
         }
 
-        item.angle += data.spinSpeed * dtSec;
+        if (data.def.key === 'rocket') {
+          const body = item.body as Phaser.Physics.Arcade.Body | null;
+          if (body && (body.velocity.x !== 0 || body.velocity.y !== 0)) {
+            item.angle = Phaser.Math.RadToDeg(Math.atan2(body.velocity.y, body.velocity.x)) + 45;
+          }
+        } else {
+          item.angle += data.spinSpeed * dtSec;
+        }
         if (data.glow && data.glow.active) {
           data.glow.setPosition(Math.round(item.x), Math.round(item.y));
           data.glow.setScale(0.92 + Math.sin(data.ageSec * 9) * 0.14);
@@ -2150,31 +2318,121 @@ export class GameScene extends Phaser.Scene {
         }
       }
 
-      // Hazard spark flicker (extra lively bright red/gold sparks for Pasar Malam Mercun)
-      const isMercun = data.def.key === 'mercun';
-      if (data.def.kind === 'hazard' && Math.random() < (isMercun ? 0.52 : 0.34)) {
-        const sparkTint = isMercun
-          ? Math.random() < 0.35
-            ? 0xfff4c2
-            : Math.random() < 0.55
-              ? PALETTE.goldAccent
-              : PALETTE.chiliRed
-          : Math.random() < 0.5
-            ? PALETTE.goldAccent
-            : PALETTE.chiliRed;
-        const spark = this.add
-          .image(item.x + Phaser.Math.Between(-5, 5), item.y - 10, 'px')
-          .setTint(sparkTint)
-          .setScale(isMercun ? 1.5 : 1.3)
-          .setDepth(9);
-        this.tweens.add({
-          targets: spark,
-          x: spark.x + Phaser.Math.Between(-5, 5),
-          y: spark.y - 9,
-          alpha: 0,
-          duration: 180,
-          onComplete: () => spark.destroy(),
-        });
+      // Distinct hazard particle trails
+      if (data.def.kind === 'hazard') {
+        if (data.def.key === 'grenade') {
+          // Dark green-orange spark & smoke trail on Chili Grenade
+          if (Math.random() < 0.52) {
+            const gTint =
+              Math.random() < 0.4
+                ? 0x3b6e28
+                : Math.random() < 0.78
+                  ? 0xff7b1c
+                  : 0x54443c;
+            const p = this.add
+              .image(item.x + Phaser.Math.Between(-5, 5), item.y - 8, 'px')
+              .setTint(gTint)
+              .setScale(Phaser.Math.FloatBetween(1.3, 1.9))
+              .setDepth(9);
+            this.tweens.add({
+              targets: p,
+              x: p.x + Phaser.Math.Between(-6, 6),
+              y: p.y - 10,
+              alpha: 0,
+              duration: 210,
+              onComplete: () => p.destroy(),
+            });
+          }
+        } else if (data.def.key === 'rocket') {
+          // Bright red-gold fiery rocket exhaust jet trail opposite velocity
+          if (Math.random() < 0.78) {
+            const body = item.body as Phaser.Physics.Arcade.Body | null;
+            const speed = body ? Math.hypot(body.velocity.x, body.velocity.y) : 1;
+            const nx = body && speed > 1 ? -body.velocity.x / speed : 0;
+            const ny = body && speed > 1 ? -body.velocity.y / speed : -1;
+            const rTint =
+              Math.random() < 0.35
+                ? 0xfff8d6
+                : Math.random() < 0.7
+                  ? PALETTE.goldAccent
+                  : PALETTE.chiliRed;
+            const jet = this.add
+              .image(
+                item.x + nx * 11 + Phaser.Math.Between(-2, 2),
+                item.y + ny * 11 + Phaser.Math.Between(-2, 2),
+                'px',
+              )
+              .setTint(rTint)
+              .setScale(Phaser.Math.FloatBetween(1.5, 2.3))
+              .setDepth(9);
+            this.tweens.add({
+              targets: jet,
+              x: jet.x + nx * 12 + Phaser.Math.Between(-3, 3),
+              y: jet.y + ny * 12 + Phaser.Math.Between(-3, 3),
+              alpha: 0,
+              scaleX: 0.5,
+              scaleY: 0.5,
+              duration: 180,
+              onComplete: () => jet.destroy(),
+            });
+          }
+        } else if (data.def.key === 'flaming-wok') {
+          // Blazing orange-yellow Wok Hei fire particles as the wok spins
+          if (Math.random() < 0.72) {
+            const wTint =
+              Math.random() < 0.3
+                ? 0xfff8d6
+                : Math.random() < 0.65
+                  ? PALETTE.goldAccent
+                  : Math.random() < 0.88
+                    ? 0xff7b1c
+                    : PALETTE.chiliRed;
+            const flame = this.add
+              .image(
+                item.x + Phaser.Math.Between(-8, 8),
+                item.y + Phaser.Math.Between(-6, 4),
+                'px',
+              )
+              .setTint(wTint)
+              .setScale(Phaser.Math.FloatBetween(1.4, 2.2))
+              .setDepth(9);
+            this.tweens.add({
+              targets: flame,
+              x: flame.x + Phaser.Math.Between(-6, 6),
+              y: flame.y - Phaser.Math.Between(10, 18),
+              alpha: 0,
+              duration: 210,
+              onComplete: () => flame.destroy(),
+            });
+          }
+        } else {
+          // Classic Bomb / Pasar Malam Mercun spark flicker
+          const isMercun = data.def.key === 'mercun';
+          if (Math.random() < (isMercun ? 0.52 : 0.34)) {
+            const sparkTint = isMercun
+              ? Math.random() < 0.35
+                ? 0xfff4c2
+                : Math.random() < 0.55
+                  ? PALETTE.goldAccent
+                  : PALETTE.chiliRed
+              : Math.random() < 0.5
+                ? PALETTE.goldAccent
+                : PALETTE.chiliRed;
+            const spark = this.add
+              .image(item.x + Phaser.Math.Between(-5, 5), item.y - 10, 'px')
+              .setTint(sparkTint)
+              .setScale(isMercun ? 1.5 : 1.3)
+              .setDepth(9);
+            this.tweens.add({
+              targets: spark,
+              x: spark.x + Phaser.Math.Between(-5, 5),
+              y: spark.y - 9,
+              alpha: 0,
+              duration: 180,
+              onComplete: () => spark.destroy(),
+            });
+          }
+        }
       }
 
       // Cheeky Mamak Cat Oyen steals falling 'food' items near the floor (no life lost!)
@@ -2320,6 +2578,7 @@ export class GameScene extends Phaser.Scene {
       this.onSambalFeverStart();
     }
 
+    this.addXp(XP_REWARDS.powerup, true);
     this.syncHud(result.combo > 0, tieredUp);
     this.checkPasarMalamUnlock();
     storageSystem.incrementDishCount(def.key);
@@ -2386,6 +2645,7 @@ export class GameScene extends Phaser.Scene {
       this.onSambalFeverStart();
     }
 
+    this.addXp(isBonus ? XP_REWARDS.bonus : XP_REWARDS.food, true);
     this.syncHud(result.combo > 0, tieredUp);
     this.checkPasarMalamUnlock();
     storageSystem.incrementDishCount(def.key);
@@ -2523,7 +2783,7 @@ export class GameScene extends Phaser.Scene {
   ): void {
     const x = Math.round(item.x);
     const y = GROUND_MISS_Y - 4;
-    const isMercun = data.def.key === 'mercun';
+    const hazardKey = data.def.key;
     this.destroyItemWithExtras(item, data);
 
     if (this.isEnding) {
@@ -2532,13 +2792,13 @@ export class GameScene extends Phaser.Scene {
 
     audioSystem.playBombHit(0.5);
     this.cameras.main.shake(90, 0.004);
-    this.spawnBombExplosion(x, y, false, isMercun);
+    this.spawnBombExplosion(x, y, false, hazardKey);
   }
 
   private handleBombHit(item: Phaser.Physics.Arcade.Sprite, data: FallingItemData): void {
     const x = Math.round(item.x);
     const y = Math.round(item.y);
-    const isMercun = data.def.key === 'mercun';
+    const hazardKey = data.def.key;
     this.destroyItemWithExtras(item, data);
 
     const result = this.scoreSystem.hitBomb();
@@ -2551,7 +2811,7 @@ export class GameScene extends Phaser.Scene {
 
     this.cameras.main.shake(220, 0.014);
     this.cameras.main.flash(110, 255, 110, 40, false);
-    this.spawnBombExplosion(x, y, true, isMercun);
+    this.spawnBombExplosion(x, y, true, hazardKey);
     this.spawnFloatingText(x, y - 16, 'BOOM! -1', PALETTE.hex.chiliRed, 9);
     this.syncHud(false, false);
 
@@ -2564,8 +2824,12 @@ export class GameScene extends Phaser.Scene {
     x: number,
     y: number,
     isDirectHit: boolean,
-    isMercun: boolean,
+    hazardKey: string,
   ): void {
+    const isMercun = hazardKey === 'mercun';
+    const isGrenade = hazardKey === 'grenade';
+    const isRocket = hazardKey === 'rocket';
+    const isFlamingWok = hazardKey === 'flaming-wok';
     const scale = isDirectHit ? 1.15 : 0.82;
 
     // 1. Temporary pixel scorch mark on floor
@@ -2586,12 +2850,13 @@ export class GameScene extends Phaser.Scene {
 
     // 2. Jagged 16-bit starburst blast ring
     const blastRing = this.add.graphics().setPosition(x, y).setDepth(23);
+    const ringFill = isMercun || isRocket ? PALETTE.chiliRed : isFlamingWok ? 0xff9224 : 0xff7b1c;
     drawStarburstBadge(
       blastRing,
       0,
       0,
       Math.round(18 * scale),
-      isMercun ? PALETTE.chiliRed : 0xff7b1c,
+      ringFill,
       PALETTE.woodOutline,
       PALETTE.goldAccent,
     );
@@ -2601,7 +2866,7 @@ export class GameScene extends Phaser.Scene {
       scaleX: 1.55,
       scaleY: 1.55,
       alpha: 0,
-      angle: isMercun ? 35 : 22,
+      angle: isMercun || isRocket ? 35 : 22,
       duration: isDirectHit ? 260 : 210,
       ease: 'Cubic.easeOut',
       onComplete: () => blastRing.destroy(),
@@ -2626,13 +2891,21 @@ export class GameScene extends Phaser.Scene {
       onComplete: () => core.destroy(),
     });
 
-    // 4. Chunky rising pixel smoke clouds
-    const smokeCount = isDirectHit ? 7 : 5;
+    // 4. Chunky rising pixel smoke clouds (extra smoky explosion for Chili Grenades!)
+    const smokeCount = isGrenade ? (isDirectHit ? 11 : 8) : isDirectHit ? 7 : 5;
     for (let i = 0; i < smokeCount; i++) {
-      const ox = Phaser.Math.Between(-12, 12) * scale;
-      const oy = Phaser.Math.Between(-8, 6) * scale;
-      const radius = Phaser.Math.Between(5, 9) * scale;
-      const smokeColor = i % 2 === 0 ? 0x54443c : 0x8c7b70;
+      const ox = Phaser.Math.Between(-14, 14) * scale;
+      const oy = Phaser.Math.Between(-10, 6) * scale;
+      const radius = Phaser.Math.Between(isGrenade ? 6 : 5, isGrenade ? 11 : 9) * scale;
+      const smokeColor = isGrenade
+        ? i % 3 === 0
+          ? 0x3b4d32
+          : i % 2 === 0
+            ? 0x423a35
+            : 0x736960
+        : i % 2 === 0
+          ? 0x54443c
+          : 0x8c7b70;
       const puff = this.add.graphics().setPosition(x + ox, y + oy).setDepth(21);
       puff.fillStyle(PALETTE.woodOutline, 0.85);
       puff.fillCircle(0, 0, radius + 1.5);
@@ -2641,23 +2914,26 @@ export class GameScene extends Phaser.Scene {
       puff.setScale(0.5);
       this.tweens.add({
         targets: puff,
-        x: puff.x + Phaser.Math.Between(-14, 14),
-        y: puff.y - Phaser.Math.Between(14, 26),
-        scaleX: 1.3,
-        scaleY: 1.3,
+        x: puff.x + Phaser.Math.Between(-16, 16),
+        y: puff.y - Phaser.Math.Between(14, isGrenade ? 32 : 26),
+        scaleX: isGrenade ? 1.45 : 1.3,
+        scaleY: isGrenade ? 1.45 : 1.3,
         alpha: 0,
-        duration: Phaser.Math.Between(360, 520),
-        delay: i * 18,
+        duration: Phaser.Math.Between(380, isGrenade ? 600 : 520),
+        delay: i * 16,
         ease: 'Quad.easeOut',
         onComplete: () => puff.destroy(),
       });
     }
 
-    // 5. Radial fiery sparks & embers (extra festive red/gold crackles for Mercun)
-    const sparkCount = isDirectHit ? 16 : 11;
-    const sparkPalette = isMercun
-      ? [PALETTE.chiliRed, PALETTE.goldAccent, 0xfff8d6, 0xff4d4d]
-      : [PALETTE.chiliRed, 0xff8c24, PALETTE.goldAccent, 0xfff8d6];
+    // 5. Radial fiery sparks & embers
+    const sparkCount = isRocket || isFlamingWok ? (isDirectHit ? 20 : 14) : isDirectHit ? 16 : 11;
+    const sparkPalette =
+      isMercun || isRocket
+        ? [PALETTE.chiliRed, PALETTE.goldAccent, 0xfff8d6, 0xff4d4d]
+        : isFlamingWok
+          ? [0xff7b1c, PALETTE.goldAccent, 0xfff8d6, PALETTE.chiliRed]
+          : [PALETTE.chiliRed, 0xff8c24, PALETTE.goldAccent, 0xfff8d6];
     for (let i = 0; i < sparkCount; i++) {
       const tint = sparkPalette[i % sparkPalette.length];
       const spark = this.add
@@ -2874,6 +3150,7 @@ export class GameScene extends Phaser.Scene {
   }
 
   private publishDebugState(): void {
+    const xpProgress = getXpProgressForTotal(this.totalXp);
     setDebugState({
       scene: 'GameScene',
       mode: this.mode,
@@ -2897,7 +3174,10 @@ export class GameScene extends Phaser.Scene {
       vipOrderActive: this.vipOrderSystem.getActiveOrder() !== null,
       oyenActive: this.oyenSprite !== null && this.oyenSprite.active,
       level: this.currentLevel,
-      chefName: getLevelConfig(this.currentLevel).chefName,
+      chefName: getLevelConfig(this.currentLevel, this.mode).chefName,
+      xp: Math.round(this.totalXp),
+      xpRatio: Number(xpProgress.ratio.toFixed(3)),
+      restaurantName: this.currentRestaurantName,
     });
   }
 }

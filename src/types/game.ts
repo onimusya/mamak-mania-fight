@@ -47,6 +47,9 @@ export interface MamakDebugState {
   oyenActive?: boolean;
   level?: number;
   chefName?: string;
+  xp?: number;
+  xpRatio?: number;
+  restaurantName?: string;
 }
 
 declare global {
@@ -118,6 +121,33 @@ export const PASAR_MALAM_HAZARD: FoodDefinition = {
   kind: 'hazard',
   bonusCombo: 0,
   gravityScale: 1.08,
+};
+
+export const GRENADE_HAZARD: FoodDefinition = {
+  key: 'grenade',
+  label: 'Chili Grenade',
+  points: 0,
+  kind: 'hazard',
+  bonusCombo: 0,
+  gravityScale: 1.18,
+};
+
+export const ROCKET_HAZARD: FoodDefinition = {
+  key: 'rocket',
+  label: 'Firework Rocket',
+  points: 0,
+  kind: 'hazard',
+  bonusCombo: 0,
+  gravityScale: 1.08,
+};
+
+export const FLAMING_WOK_HAZARD: FoodDefinition = {
+  key: 'flaming-wok',
+  label: 'Flaming Wok',
+  points: 0,
+  kind: 'hazard',
+  bonusCombo: 0,
+  gravityScale: 1.06,
 };
 
 export const MILO_DINO_DEF: FoodDefinition = {
@@ -200,6 +230,20 @@ export function getFoodsForModeAndLevel(mode: GameMode, level: number): FoodDefi
 
 export function getHazardForMode(mode: GameMode): FoodDefinition {
   return mode === 'pasar-malam' ? PASAR_MALAM_HAZARD : MAMAK_HAZARD;
+}
+
+export function getHazardsForModeAndLevel(mode: GameMode, level: number): FoodDefinition[] {
+  const hazards: FoodDefinition[] = [getHazardForMode(mode)];
+  if (level >= 2) {
+    hazards.push(GRENADE_HAZARD);
+  }
+  if (level >= 3) {
+    hazards.push(ROCKET_HAZARD);
+  }
+  if (level >= 4) {
+    hazards.push(FLAMING_WOK_HAZARD);
+  }
+  return hazards;
 }
 
 export function formatTimeMMSS(totalSeconds: number): string {

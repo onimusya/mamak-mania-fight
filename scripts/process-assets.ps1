@@ -395,4 +395,19 @@ if (Test-Path "$root\assets\sprites\new-dishes-sheet-raw.jpg") {
     Copy-Item "$root\public\assets\sprites\new-dishes-sheet.png" "$root\assets\sprites\new-dishes-sheet.png" -Force
 }
 
+foreach ($bgName in @("bg-kopitiam-lv2", "bg-hawker-lv3", "bg-wokhei-lv4")) {
+    $srcBg = "$root\assets\backgrounds\$bgName.png"
+    if (Test-Path $srcBg) {
+        Write-Host "Resizing $bgName to 480x270..."
+        [SpriteProcessor]::ResizeBackground($srcBg, 480, 270, "$root\public\assets\backgrounds\$bgName.png")
+    }
+}
+
+if (Test-Path "$root\assets\sprites\new-hazards-sheet-raw.png") {
+    Write-Host "Processing new-hazards-sheet (3x1 grid @ 28x28, border flood-fill)..."
+    $newHazardNames = @("grenade", "rocket", "flaming-wok")
+    [SpriteProcessor]::ProcessItemsGrid("$root\assets\sprites\new-hazards-sheet-raw.png", 3, 1, 28, 28, $newHazardNames, "$root\public\assets\sprites", "$root\public\assets\sprites\new-hazards-sheet.png")
+    Copy-Item "$root\public\assets\sprites\new-hazards-sheet.png" "$root\assets\sprites\new-hazards-sheet.png" -Force
+}
+
 Write-Host "All assets processed successfully!"

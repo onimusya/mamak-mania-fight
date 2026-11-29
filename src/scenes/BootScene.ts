@@ -44,6 +44,9 @@ const ITEM_SPRITES = [
   'kuih-lapis',
   'roti-tissue',
   'char-kway-teow',
+  'grenade',
+  'rocket',
+  'flaming-wok',
   'heart',
 ] as const;
 
@@ -82,6 +85,9 @@ export class BootScene extends Phaser.Scene {
     // Backgrounds (480x270)
     this.load.image('bg-mamak-day', 'assets/backgrounds/bg-mamak-day.png');
     this.load.image('bg-pasar-malam', 'assets/backgrounds/bg-pasar-malam.png');
+    this.load.image('bg-kopitiam-lv2', 'assets/backgrounds/bg-kopitiam-lv2.png');
+    this.load.image('bg-hawker-lv3', 'assets/backgrounds/bg-hawker-lv3.png');
+    this.load.image('bg-wokhei-lv4', 'assets/backgrounds/bg-wokhei-lv4.png');
 
     // Character spritesheets (4 escalating Malaysian Chefs + playable heroes + Oyen)
     this.load.spritesheet('chef', 'assets/sprites/chef-sheet.png', {
