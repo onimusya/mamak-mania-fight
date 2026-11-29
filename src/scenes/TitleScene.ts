@@ -147,12 +147,12 @@ export class TitleScene extends Phaser.Scene {
       .setOrigin(0.5)
       .setDepth(11);
 
-    // Compact top-left carved-wood MENU button (Menu Book, Badges & Top 5)
+    // Compact top-left carved-wood MENU & STORY buttons stacked cleanly clear of signboard
     createWoodButton(this, {
-      x: 44,
-      y: 20,
-      width: 68,
-      height: 22,
+      x: 38,
+      y: 16,
+      width: 58,
+      height: 20,
       label: 'MENU',
       fontSize: 7,
       variant: 'gold',
@@ -162,6 +162,23 @@ export class TitleScene extends Phaser.Scene {
         this.started = true;
         audioSystem.unlock();
         this.scene.start('MenuBookScene', { tab: 'dishes' });
+      },
+    });
+
+    createWoodButton(this, {
+      x: 38,
+      y: 40,
+      width: 58,
+      height: 20,
+      label: 'STORY',
+      fontSize: 7,
+      variant: 'wood',
+      depth: 14,
+      onClick: () => {
+        if (this.started) return;
+        this.started = true;
+        audioSystem.unlock();
+        this.scene.start('StoryIntroScene', { mode: 'mamak', forceReplay: true });
       },
     });
 
@@ -394,6 +411,10 @@ export class TitleScene extends Phaser.Scene {
     }
     this.started = true;
     audioSystem.unlock();
+    if (!storageSystem.hasSeenStory(mode)) {
+      this.scene.start('StoryIntroScene', { mode });
+      return;
+    }
     this.scene.start('GameScene', { mode });
   }
 }

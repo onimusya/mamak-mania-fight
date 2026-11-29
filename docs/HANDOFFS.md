@@ -123,3 +123,15 @@ Chronological record of completed tasks, subagent owners, critic verdicts, and c
   - Added **Cheeky Mamak Cat *Oyen*** (`oyen-sheet.png` + `sfx-meow.mp3`): trots across floor stealing dropped dishes, or dash past Oyen to pet it for `+2` combo & `+50` pts!
   - **Critic Fix Cycle:** Fixed VIP Order header vertical clearance (`132×36`, `y = 11`), narrowed `"AMUK! ANGRY CHEF!"` banner (`192px`) for clean separation, and stacked `"HUJAN! +50%"` cleanly centered (`x = 212`) below `MAGNET`.
   - Verified live (`50/50` HTTP 200, 0 console errors) and **59/59 Vitest tests** + `tsc --noEmit && vite build` passed.
+
+---
+
+## 2026-11-29 — Task 009: Stardew-Style Story Introduction Screen
+- **Builder:** Story Intro Builder (`self`)
+- **Critic:** Story Intro QA Critic (`browser`, fresh context)
+- **Status:** Done (**PASS** after 1 TitleScene button alignment fix)
+- **Summary:**
+  - Built `StorySystem.ts` (3 funny Mamak Stall beats + 2 Pasar Malam beats) and backward-compatible `storySeen` persistence in `StorageSystem.ts`.
+  - Built `StoryIntroScene.ts`: mode-matched backdrop, bobbing food/hazard showcase stage, Stardew carved-wood & parchment bottom dialogue box with animated portrait frame (Chef, Selected Hero, Angry Chef), typewriter text, `NEXT >` → `MAKAN!`, and `SKIP >>` (`Space`/`Enter`/`Esc` + tap).
+  - Integrated auto-intro on first run per mode + top-left `STORY` replay button stacked cleanly beneath `MENU` on `TitleScene.ts`.
+  - Verified live (`49/49` HTTP 200, 0 console errors, Desktop `1280×720` & Mobile `390×844`) and **64/64 Vitest tests** + `tsc --noEmit && vite build` passed.

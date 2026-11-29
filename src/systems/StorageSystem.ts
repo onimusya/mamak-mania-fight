@@ -42,6 +42,7 @@ export interface SaveData {
   leaderboards: Record<GameMode, LeaderboardEntry[]>;
   lastInitials: string;
   selectedCharacter: CharacterId;
+  storySeen: Record<GameMode, boolean>;
 }
 
 const STORAGE_KEY = 'mamak_mania_save_v1';
@@ -67,6 +68,10 @@ export function createDefaultSaveData(): SaveData {
     },
     lastInitials: DEFAULT_PLAYER_NAME,
     selectedCharacter: DEFAULT_CHARACTER_ID,
+    storySeen: {
+      mamak: false,
+      'pasar-malam': false,
+    },
   };
 }
 
@@ -299,6 +304,18 @@ export class StorageSystem {
     return true;
   }
 
+  hasSeenStory(mode: GameMode): boolean {
+    return Boolean(this.load().storySeen[mode]);
+  }
+
+  markStorySeen(mode: GameMode): void {
+    const data = this.load();
+    if (!data.storySeen[mode]) {
+      data.storySeen[mode] = true;
+      this.save(data);
+    }
+  }
+
   private normalize(parsed: Partial<SaveData> | null | undefined): SaveData {
     const defaults = createDefaultSaveData();
     if (!parsed || typeof parsed !== 'object') {
@@ -347,6 +364,12 @@ export class StorageSystem {
           ? sanitizeInitials(parsed.lastInitials)
           : defaults.lastInitials,
       selectedCharacter: sanitizeCharacterId(parsed.selectedCharacter),
+      storySeen: {
+        mamak: Boolean(parsed.storySeen?.mamak ?? defaults.storySeen.mamak),
+        'pasar-malam': Boolean(
+          parsed.storySeen?.['pasar-malam'] ?? defaults.storySeen['pasar-malam'],
+        ),
+      },
     };
   }
 
@@ -405,6 +428,10 @@ export class StorageSystem {
       },
       lastInitials: data.lastInitials,
       selectedCharacter: data.selectedCharacter,
+      storySeen: {
+        mamak: data.storySeen.mamak,
+        'pasar-malam': data.storySeen['pasar-malam'],
+      },
     };
   }
 }
