@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://onimusya.github.io/mamak-mania-fight/sitemap.xml
