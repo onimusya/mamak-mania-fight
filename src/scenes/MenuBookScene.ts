@@ -5,6 +5,8 @@ import {
   COLLECTIBLE_DISHES,
   getAchievementProgress,
   MAX_LEADERBOARD_ENTRIES,
+  MAX_PLAYER_NAME_LENGTH,
+  sanitizePlayerName,
 } from '../systems/ProgressionSystem';
 import { storageSystem } from '../systems/StorageSystem';
 import {
@@ -37,6 +39,15 @@ export class MenuBookScene extends Phaser.Scene {
   private contentContainer?: Phaser.GameObjects.Container;
   private leaving = false;
 
+  // Player Name Box state (saved in localStorage)
+  private editingName = false;
+  private draftPlayerName = '';
+  private nameBoxGfx?: Phaser.GameObjects.Graphics;
+  private nameBoxText?: Phaser.GameObjects.Text;
+  private nameStatusText?: Phaser.GameObjects.Text;
+  private cursorVisible = true;
+  private cursorTimer?: Phaser.Time.TimerEvent;
+
   constructor() {
     super('MenuBookScene');
   }
@@ -46,6 +57,12 @@ export class MenuBookScene extends Phaser.Scene {
     this.leaderboardMode = data?.mode ?? 'mamak';
     this.leaving = false;
     this.tabButtons = null;
+    this.editingName = false;
+    this.draftPlayerName = storageSystem.getPlayerName();
+    this.nameBoxGfx = undefined;
+    this.nameBoxText = undefined;
+    this.nameStatusText = undefined;
+    this.cursorVisible = true;
   }
 
   create(): void {
@@ -95,7 +112,56 @@ export class MenuBookScene extends Phaser.Scene {
     this.renderTabs();
     this.renderTabContent();
 
-    this.input.keyboard?.on('keydown-ESC', () => this.goBack());
+    this.cursorTimer = this.time.addEvent({
+      delay: 420,
+      loop: true,
+      callback: () => {
+        if (!this.editingName) return;
+        this.cursorVisible = !this.cursorVisible;
+        this.refreshNameBox();
+      },
+    });
+
+    this.input.keyboard?.on('keydown', (event: KeyboardEvent) => {
+      if (this.leaving) return;
+
+      if (this.editingName && this.activeTab === 'top5') {
+        if (event.key === 'Escape') {
+          this.editingName = false;
+          this.draftPlayerName = storageSystem.getPlayerName();
+          this.refreshNameBox();
+          return;
+        }
+        if (event.key === 'Enter') {
+          this.savePlayerName();
+          return;
+        }
+        if (event.key === 'Backspace') {
+          audioSystem.unlock();
+          audioSystem.playButton();
+          this.draftPlayerName = this.draftPlayerName.slice(0, -1);
+          this.cursorVisible = true;
+          this.refreshNameBox();
+          return;
+        }
+        if (/^[a-zA-Z0-9]$/.test(event.key) && this.draftPlayerName.length < MAX_PLAYER_NAME_LENGTH) {
+          audioSystem.unlock();
+          audioSystem.playButton();
+          this.draftPlayerName += event.key.toUpperCase();
+          this.cursorVisible = true;
+          this.refreshNameBox();
+        }
+        return;
+      }
+
+      if (event.key === 'Escape') {
+        this.goBack();
+      }
+    });
+
+    this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
+      this.cursorTimer?.remove();
+    });
   }
 
   private renderTabs(): void {
@@ -396,17 +462,95 @@ export class MenuBookScene extends Phaser.Scene {
   }
 
   private renderTop5Tab(parent: Phaser.GameObjects.Container): void {
+    // Player Name Box row (up to 8 chars, saved in browser localStorage)
+    const nameRowY = 71;
+    parent.add(
+      this.add
+        .text(40, nameRowY, 'NAME:', {
+          fontFamily: FONT_FAMILY,
+          fontSize: '7px',
+          color: PALETTE.hex.woodDark,
+        })
+        .setOrigin(0, 0.5),
+    );
+
+    const boxX = 90;
+    const boxW = 148;
+    const boxH = 20;
+
+    const nameBoxGfx = this.add.graphics();
+    this.nameBoxGfx = nameBoxGfx;
+    parent.add(nameBoxGfx);
+
+    const nameBoxText = this.add
+      .text(boxX + 8, nameRowY, this.draftPlayerName, {
+        fontFamily: FONT_FAMILY,
+        fontSize: '8px',
+        color: PALETTE.hex.woodOutline,
+      })
+      .setOrigin(0, 0.5);
+    this.nameBoxText = nameBoxText;
+    parent.add(nameBoxText);
+
+    const nameZone = this.add
+      .zone(boxX + Math.round(boxW / 2), nameRowY, boxW, boxH)
+      .setInteractive({ useHandCursor: true });
+    nameZone.on('pointerdown', (pointer: Phaser.Input.Pointer) => {
+      audioSystem.unlock();
+      audioSystem.playButton();
+      if (pointer.wasTouch && typeof window !== 'undefined' && typeof window.prompt === 'function') {
+        const entered = window.prompt(
+          `Enter Player Name (max ${MAX_PLAYER_NAME_LENGTH} chars):`,
+          this.draftPlayerName,
+        );
+        if (entered !== null) {
+          this.draftPlayerName = sanitizePlayerName(entered);
+          this.savePlayerName();
+        }
+        return;
+      }
+      this.editingName = true;
+      this.cursorVisible = true;
+      this.refreshNameBox();
+    });
+    parent.add(nameZone);
+
+    const saveNameBtn = createWoodButton(this, {
+      x: 274,
+      y: nameRowY,
+      width: 58,
+      height: 19,
+      label: 'SAVE',
+      fontSize: 7,
+      variant: 'pandan',
+      onClick: () => this.savePlayerName(),
+    });
+    parent.add(saveNameBtn.container);
+
+    const nameStatusText = this.add
+      .text(440, nameRowY, 'MAX 8 CHARS', {
+        fontFamily: FONT_FAMILY,
+        fontSize: '5px',
+        color: PALETTE.hex.woodMid,
+      })
+      .setOrigin(1, 0.5);
+    this.nameStatusText = nameStatusText;
+    parent.add(nameStatusText);
+
+    this.refreshNameBox();
+
     // Mode toggle buttons
     const mamakBtn = createWoodButton(this, {
       x: 158,
-      y: 74,
+      y: 95,
       width: 124,
-      height: 20,
+      height: 18,
       label: 'MAMAK STALL',
       fontSize: 7,
       variant: this.leaderboardMode === 'mamak' ? 'pandan' : 'wood',
       onClick: () => {
         if (this.leaderboardMode === 'mamak') return;
+        this.editingName = false;
         this.leaderboardMode = 'mamak';
         this.renderTabContent();
       },
@@ -414,14 +558,15 @@ export class MenuBookScene extends Phaser.Scene {
 
     const pasarBtn = createWoodButton(this, {
       x: 322,
-      y: 74,
+      y: 95,
       width: 124,
-      height: 20,
+      height: 18,
       label: 'PASAR MALAM',
       fontSize: 7,
       variant: this.leaderboardMode === 'pasar-malam' ? 'pasar' : 'wood',
       onClick: () => {
         if (this.leaderboardMode === 'pasar-malam') return;
+        this.editingName = false;
         this.leaderboardMode = 'pasar-malam';
         this.renderTabContent();
       },
@@ -431,9 +576,9 @@ export class MenuBookScene extends Phaser.Scene {
 
     // Table container frame
     const tableX = 40;
-    const tableY = 92;
+    const tableY = 109;
     const tableW = 400;
-    const tableH = 142;
+    const tableH = 126;
 
     const g = this.add.graphics();
     g.fillStyle(PALETTE.parchmentShade, 1);
@@ -443,15 +588,15 @@ export class MenuBookScene extends Phaser.Scene {
 
     // Table header bar
     g.fillStyle(PALETTE.woodDark, 1);
-    g.fillRect(tableX + 1, tableY + 1, tableW - 2, 20);
+    g.fillRect(tableX + 1, tableY + 1, tableW - 2, 18);
     parent.add(g);
 
-    const headerY = tableY + 11;
+    const headerY = tableY + 10;
     const headers: Array<{ x: number; text: string; originX: number }> = [
-      { x: tableX + 34, text: 'RANK', originX: 0.5 },
-      { x: tableX + 132, text: 'NAME', originX: 0.5 },
-      { x: tableX + 276, text: 'SCORE', originX: 1 },
-      { x: tableX + 378, text: 'TIME', originX: 1 },
+      { x: tableX + 32, text: 'RANK', originX: 0.5 },
+      { x: tableX + 136, text: 'NAME', originX: 0.5 },
+      { x: tableX + 286, text: 'SCORE', originX: 1 },
+      { x: tableX + 380, text: 'TIME', originX: 1 },
     ];
 
     for (const h of headers) {
@@ -469,13 +614,13 @@ export class MenuBookScene extends Phaser.Scene {
     const entries = storageSystem.getLeaderboard(this.leaderboardMode);
 
     for (let i = 0; i < MAX_LEADERBOARD_ENTRIES; i++) {
-      const rowTop = tableY + 22 + i * 24;
-      const rowCenterY = rowTop + 12;
+      const rowTop = tableY + 20 + i * 21;
+      const rowCenterY = rowTop + 10;
       const entry = entries[i];
 
       if (i % 2 === 0) {
         g.fillStyle(0xf6e7c8, 0.65);
-        g.fillRect(tableX + 2, rowTop, tableW - 4, 22);
+        g.fillRect(tableX + 2, rowTop, tableW - 4, 19);
       }
 
       const rankColor =
@@ -488,9 +633,9 @@ export class MenuBookScene extends Phaser.Scene {
 
       parent.add(
         this.add
-          .text(tableX + 34, rowCenterY, `#${i + 1}`, {
+          .text(tableX + 32, rowCenterY, `#${i + 1}`, {
             fontFamily: FONT_FAMILY,
-            fontSize: '8px',
+            fontSize: '7px',
             color: rankColor,
           })
           .setOrigin(0.5),
@@ -498,9 +643,9 @@ export class MenuBookScene extends Phaser.Scene {
 
       parent.add(
         this.add
-          .text(tableX + 132, rowCenterY, entry ? entry.initials : '---', {
+          .text(tableX + 136, rowCenterY, entry ? entry.initials : '--------', {
             fontFamily: FONT_FAMILY,
-            fontSize: '8px',
+            fontSize: '7px',
             color: valueColor,
           })
           .setOrigin(0.5),
@@ -509,12 +654,12 @@ export class MenuBookScene extends Phaser.Scene {
       parent.add(
         this.add
           .text(
-            tableX + 276,
+            tableX + 286,
             rowCenterY,
             entry ? String(entry.score).padStart(5, '0') : '-----',
             {
               fontFamily: FONT_FAMILY,
-              fontSize: '8px',
+              fontSize: '7px',
               color: valueColor,
             },
           )
@@ -524,17 +669,52 @@ export class MenuBookScene extends Phaser.Scene {
       parent.add(
         this.add
           .text(
-            tableX + 378,
+            tableX + 380,
             rowCenterY,
             entry ? formatTimeMMSS(entry.timeSeconds) : '--:--',
             {
               fontFamily: FONT_FAMILY,
-              fontSize: '8px',
+              fontSize: '7px',
               color: valueColor,
             },
           )
           .setOrigin(1, 0.5),
       );
+    }
+  }
+
+  private refreshNameBox(): void {
+    if (!this.nameBoxGfx || !this.nameBoxText) return;
+    const boxX = 90;
+    const boxY = 61;
+    const boxW = 148;
+    const boxH = 20;
+
+    this.nameBoxGfx.clear();
+    this.nameBoxGfx.fillStyle(this.editingName ? PALETTE.goldAccent : PALETTE.woodOutline, 1);
+    this.nameBoxGfx.fillRect(boxX, boxY, boxW, boxH);
+    this.nameBoxGfx.fillStyle(this.editingName ? 0xfff8dc : 0xfaf0d7, 1);
+    this.nameBoxGfx.fillRect(boxX + 2, boxY + 2, boxW - 4, boxH - 4);
+
+    const cursor = this.editingName && this.cursorVisible ? '_' : '';
+    this.nameBoxText.setText(`${this.draftPlayerName}${cursor}`);
+  }
+
+  private savePlayerName(): void {
+    const saved = storageSystem.setPlayerName(this.draftPlayerName);
+    this.draftPlayerName = saved;
+    this.editingName = false;
+    audioSystem.unlock();
+    audioSystem.playUnlock();
+    this.refreshNameBox();
+
+    if (this.nameStatusText) {
+      this.nameStatusText.setText('SAVED!').setColor(PALETTE.hex.pandanGreen);
+      this.time.delayedCall(1600, () => {
+        if (this.nameStatusText && this.nameStatusText.active) {
+          this.nameStatusText.setText('MAX 8 CHARS').setColor(PALETTE.hex.woodMid);
+        }
+      });
     }
   }
 

@@ -1,6 +1,8 @@
 import type { LeaderboardEntry, SaveData } from './StorageSystem';
 
 export const MAX_LEADERBOARD_ENTRIES = 5;
+export const MAX_PLAYER_NAME_LENGTH = 8;
+export const DEFAULT_PLAYER_NAME = 'PLAYER';
 
 export interface CollectibleDishDef {
   key: string;
@@ -140,12 +142,14 @@ export function evaluateNewBadges(
 }
 
 export function sanitizeInitials(raw: string): string {
-  const lettersOnly = (raw ?? '')
+  const cleaned = (raw ?? '')
     .toUpperCase()
-    .replace(/[^A-Z]/g, '')
-    .slice(0, 3);
-  return lettersOnly.padEnd(3, 'A');
+    .replace(/[^A-Z0-9]/g, '')
+    .slice(0, MAX_PLAYER_NAME_LENGTH);
+  return cleaned.length > 0 ? cleaned : DEFAULT_PLAYER_NAME;
 }
+
+export const sanitizePlayerName = sanitizeInitials;
 
 export function qualifiesForLeaderboard(
   entries: readonly LeaderboardEntry[],

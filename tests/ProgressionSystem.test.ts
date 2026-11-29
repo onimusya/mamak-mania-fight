@@ -45,13 +45,13 @@ describe('ProgressionSystem helpers', () => {
     expect(ACHIEVEMENTS).toHaveLength(6);
   });
 
-  it('sanitizes 3-letter arcade initials to uppercase A-Z', () => {
+  it('sanitizes player names up to 8 uppercase alphanumeric characters', () => {
     expect(sanitizeInitials('klm')).toBe('KLM');
-    expect(sanitizeInitials('a1!b')).toBe('ABA');
-    expect(sanitizeInitials('')).toBe('AAA');
-    expect(sanitizeInitials('   ')).toBe('AAA');
-    expect(sanitizeInitials('malaysia')).toBe('MAL');
-    expect(sanitizeInitials('z-9')).toBe('ZAA');
+    expect(sanitizeInitials('a1!b')).toBe('A1B');
+    expect(sanitizeInitials('')).toBe('PLAYER');
+    expect(sanitizeInitials('   ')).toBe('PLAYER');
+    expect(sanitizeInitials('malaysia99')).toBe('MALAYSIA');
+    expect(sanitizeInitials('z-9')).toBe('Z9');
   });
 
   it('determines leaderboard qualification accurately', () => {
@@ -189,10 +189,10 @@ describe('StorageSystem progression persistence', () => {
     });
     expect(loaded.unlockedBadges).toEqual([]);
     expect(loaded.leaderboards).toEqual({ mamak: [], 'pasar-malam': [] });
-    expect(loaded.lastInitials).toBe('AAA');
+    expect(loaded.lastInitials).toBe('PLAYER');
   });
 
-  it('persists dish counts, stats, badges, initials, and per-mode leaderboards across instances', () => {
+  it('persists dish counts, stats, badges, player name, and per-mode leaderboards across instances', () => {
     const backend = createMemoryStorage();
     const store = new StorageSystem(backend);
 
@@ -214,7 +214,7 @@ describe('StorageSystem progression persistence', () => {
     expect(mamakRes.rank).toBe(1);
 
     const pasarRes = store.addLeaderboardEntry('pasar-malam', {
-      initials: 'kl!',
+      initials: 'francis88',
       score: 880,
       timeSeconds: 48,
     });
@@ -229,12 +229,12 @@ describe('StorageSystem progression persistence', () => {
       pasarMalamRuns: 1,
     });
     expect(reloaded.getUnlockedBadges()).toEqual(['roti-master', 'sambal-hero']);
-    expect(reloaded.getLastInitials()).toBe('KLA');
+    expect(reloaded.getPlayerName()).toBe('FRANCIS8');
     expect(reloaded.getLeaderboard('mamak')).toEqual([
       { initials: 'ALI', score: 1450, timeSeconds: 74 },
     ]);
     expect(reloaded.getLeaderboard('pasar-malam')).toEqual([
-      { initials: 'KLA', score: 880, timeSeconds: 48 },
+      { initials: 'FRANCIS8', score: 880, timeSeconds: 48 },
     ]);
   });
 });

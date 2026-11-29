@@ -1,6 +1,6 @@
 import Phaser from 'phaser';
 import { audioSystem } from '../systems/AudioSystem';
-import { sanitizeInitials } from '../systems/ProgressionSystem';
+import { MAX_PLAYER_NAME_LENGTH, sanitizePlayerName } from '../systems/ProgressionSystem';
 import { storageSystem } from '../systems/StorageSystem';
 import {
   FONT_FAMILY,
@@ -19,23 +19,21 @@ import {
   type WoodButtonHandle,
 } from '../ui/WoodPanel';
 
-const ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
-
 export class GameOverScene extends Phaser.Scene {
   private summary!: RunSummary;
   private transitioning = false;
   private muteButton!: WoodButtonHandle;
 
-  // Top-5 arcade initials entry state
+  // Top-5 player name entry state (up to 8 chars, saved in localStorage)
   private qualifiesForTop5 = false;
   private leaderboardSaved = false;
-  private initials: [string, string, string] = ['A', 'A', 'A'];
-  private activeSlot = 0;
+  private playerName = 'PLAYER';
   private pickerContainer?: Phaser.GameObjects.Container;
-  private pickerRect = { x: 94, y: 140, w: 292, h: 56 };
-  private slotTexts: Phaser.GameObjects.Text[] = [];
-  private slotBoxes?: Phaser.GameObjects.Graphics;
-  private slotPositions: Array<{ x: number; y: number }> = [];
+  private pickerRect = { x: 94, y: 140, w: 292, h: 48 };
+  private nameBoxGfx?: Phaser.GameObjects.Graphics;
+  private nameText?: Phaser.GameObjects.Text;
+  private cursorVisible = true;
+  private cursorTimer?: Phaser.Time.TimerEvent;
 
   constructor() {
     super('GameOverScene');
@@ -58,13 +56,11 @@ export class GameOverScene extends Phaser.Scene {
       this.summary.score,
     );
     this.leaderboardSaved = false;
-    const last = sanitizeInitials(storageSystem.getLastInitials());
-    this.initials = [last[0] ?? 'A', last[1] ?? 'A', last[2] ?? 'A'];
-    this.activeSlot = 0;
-    this.slotTexts = [];
-    this.slotPositions = [];
+    this.playerName = sanitizePlayerName(storageSystem.getPlayerName());
     this.pickerContainer = undefined;
-    this.slotBoxes = undefined;
+    this.nameBoxGfx = undefined;
+    this.nameText = undefined;
+    this.cursorVisible = true;
   }
 
   create(): void {
@@ -299,10 +295,12 @@ export class GameOverScene extends Phaser.Scene {
     });
     container.add(bg);
 
+    const centerY = y + Math.round(h / 2);
+
     // Left title callout
     container.add(
       this.add
-        .text(x + 12, y + 20, 'TOP 5!', {
+        .text(x + 12, centerY - 7, 'TOP 5!', {
           fontFamily: FONT_FAMILY,
           fontSize: '7px',
           color: PALETTE.hex.goldAccent,
@@ -313,7 +311,7 @@ export class GameOverScene extends Phaser.Scene {
     );
     container.add(
       this.add
-        .text(x + 12, y + 35, 'INITIALS', {
+        .text(x + 12, centerY + 8, 'YOUR NAME', {
           fontFamily: FONT_FAMILY,
           fontSize: '5px',
           color: PALETTE.hex.parchment,
@@ -321,63 +319,53 @@ export class GameOverScene extends Phaser.Scene {
         .setOrigin(0, 0.5),
     );
 
-    const slotBoxes = this.add.graphics();
-    this.slotBoxes = slotBoxes;
-    container.add(slotBoxes);
+    const boxX = x + 84;
+    const boxY = centerY - 12;
+    const boxW = 128;
+    const boxH = 24;
 
-    this.slotTexts = [];
-    this.slotPositions = [];
+    const nameBoxGfx = this.add.graphics();
+    nameBoxGfx.fillStyle(PALETTE.goldAccent, 1);
+    nameBoxGfx.fillRect(boxX, boxY, boxW, boxH);
+    nameBoxGfx.fillStyle(0xfff8dc, 1);
+    nameBoxGfx.fillRect(boxX + 2, boxY + 2, boxW - 4, boxH - 4);
+    this.nameBoxGfx = nameBoxGfx;
+    container.add(nameBoxGfx);
 
-    const firstSlotX = x + 104;
-    const slotSpacing = 32;
-    const centerY = y + Math.round(h / 2);
+    const nameText = this.add
+      .text(boxX + 8, centerY + 1, `${this.playerName}_`, {
+        fontFamily: FONT_FAMILY,
+        fontSize: '8px',
+        color: PALETTE.hex.woodOutline,
+      })
+      .setOrigin(0, 0.5);
+    this.nameText = nameText;
+    container.add(nameText);
 
-    for (let i = 0; i < 3; i++) {
-      const sx = firstSlotX + i * slotSpacing;
-      this.slotPositions.push({ x: sx, y: centerY });
-
-      // Up arrow button
-      const upBtn = this.createArrowButton(sx, centerY - 17, 'up', () => {
-        this.activeSlot = i;
-        this.stepSlotLetter(i, 1);
-      });
-      container.add(upBtn);
-
-      // Clickable letter box zone
-      const slotZone = this.add
-        .zone(sx, centerY, 22, 18)
-        .setInteractive({ useHandCursor: true });
-      slotZone.on('pointerdown', () => {
-        audioSystem.unlock();
-        audioSystem.playButton();
-        this.activeSlot = i;
-        this.redrawInitialsSlots();
-      });
-      container.add(slotZone);
-
-      const letterTxt = this.add
-        .text(sx, centerY + 1, this.initials[i], {
-          fontFamily: FONT_FAMILY,
-          fontSize: '9px',
-          color: PALETTE.hex.woodOutline,
-        })
-        .setOrigin(0.5);
-      this.slotTexts.push(letterTxt);
-      container.add(letterTxt);
-
-      // Down arrow button
-      const downBtn = this.createArrowButton(sx, centerY + 17, 'down', () => {
-        this.activeSlot = i;
-        this.stepSlotLetter(i, -1);
-      });
-      container.add(downBtn);
-    }
+    const boxZone = this.add
+      .zone(boxX + Math.round(boxW / 2), centerY, boxW, boxH)
+      .setInteractive({ useHandCursor: true });
+    boxZone.on('pointerdown', (pointer: Phaser.Input.Pointer) => {
+      audioSystem.unlock();
+      audioSystem.playButton();
+      if (pointer.wasTouch && typeof window !== 'undefined' && typeof window.prompt === 'function') {
+        const entered = window.prompt(
+          `Enter Player Name (max ${MAX_PLAYER_NAME_LENGTH} chars):`,
+          this.playerName,
+        );
+        if (entered !== null) {
+          this.playerName = sanitizePlayerName(entered);
+          this.redrawNameDisplay();
+        }
+      }
+    });
+    container.add(boxZone);
 
     // Pandan-green SAVE button
     const saveBtn = createWoodButton(this, {
-      x: x + w - 42,
+      x: x + w - 40,
       y: centerY,
-      width: 66,
+      width: 62,
       height: 24,
       label: 'SAVE',
       fontSize: 7,
@@ -386,87 +374,26 @@ export class GameOverScene extends Phaser.Scene {
     });
     container.add(saveBtn.container);
 
-    this.redrawInitialsSlots();
-  }
-
-  private createArrowButton(
-    x: number,
-    y: number,
-    dir: 'up' | 'down',
-    onClick: () => void,
-  ): Phaser.GameObjects.Container {
-    const c = this.add.container(Math.round(x), Math.round(y));
-    const g = this.add.graphics();
-    const w = 22;
-    const h = 11;
-
-    const draw = (fill: number): void => {
-      g.clear();
-      g.fillStyle(PALETTE.woodOutline, 1);
-      g.fillRect(-11, -5, w, h);
-      g.fillStyle(fill, 1);
-      g.fillRect(-10, -4, w - 2, h - 2);
-
-      // Crisp pixel-art triangle
-      g.fillStyle(PALETTE.parchment, 1);
-      if (dir === 'up') {
-        g.fillRect(-1, -2, 2, 1);
-        g.fillRect(-2, -1, 4, 1);
-        g.fillRect(-3, 0, 6, 1);
-        g.fillRect(-4, 1, 8, 1);
-      } else {
-        g.fillRect(-4, -2, 8, 1);
-        g.fillRect(-3, -1, 6, 1);
-        g.fillRect(-2, 0, 4, 1);
-        g.fillRect(-1, 1, 2, 1);
-      }
-    };
-
-    draw(PALETTE.woodMid);
-    c.add(g);
-    c.setSize(w, h);
-    c.setInteractive({ useHandCursor: true });
-
-    c.on('pointerover', () => draw(PALETTE.woodLight));
-    c.on('pointerout', () => draw(PALETTE.woodMid));
-    c.on('pointerdown', (pointer: Phaser.Input.Pointer) => {
-      pointer.event?.stopPropagation?.();
-      audioSystem.unlock();
-      draw(PALETTE.woodDark);
+    this.cursorTimer = this.time.addEvent({
+      delay: 420,
+      loop: true,
+      callback: () => {
+        if (this.leaderboardSaved) return;
+        this.cursorVisible = !this.cursorVisible;
+        this.redrawNameDisplay();
+      },
     });
-    c.on('pointerup', (pointer: Phaser.Input.Pointer) => {
-      pointer.event?.stopPropagation?.();
-      draw(PALETTE.woodLight);
-      audioSystem.playButton();
-      onClick();
+    this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
+      this.cursorTimer?.remove();
     });
 
-    return c;
+    this.redrawNameDisplay();
   }
 
-  private stepSlotLetter(slotIdx: number, delta: number): void {
-    const current = this.initials[slotIdx];
-    const currentIdx = Math.max(0, ALPHABET.indexOf(current));
-    const nextIdx = (currentIdx + delta + ALPHABET.length) % ALPHABET.length;
-    this.initials[slotIdx] = ALPHABET[nextIdx];
-    this.redrawInitialsSlots();
-  }
-
-  private redrawInitialsSlots(): void {
-    if (!this.slotBoxes) return;
-    this.slotBoxes.clear();
-
-    this.slotPositions.forEach((pos, idx) => {
-      const isActive = idx === this.activeSlot;
-      this.slotBoxes!.fillStyle(
-        isActive ? PALETTE.goldAccent : PALETTE.woodOutline,
-        1,
-      );
-      this.slotBoxes!.fillRect(pos.x - 11, pos.y - 9, 22, 18);
-      this.slotBoxes!.fillStyle(PALETTE.parchment, 1);
-      this.slotBoxes!.fillRect(pos.x - 9, pos.y - 7, 18, 14);
-      this.slotTexts[idx]?.setText(this.initials[idx]);
-    });
+  private redrawNameDisplay(): void {
+    if (!this.nameText || !this.nameBoxGfx) return;
+    const cursor = !this.leaderboardSaved && this.cursorVisible ? '_' : '';
+    this.nameText.setText(`${this.playerName}${cursor}`);
   }
 
   private saveLeaderboardInitials(): void {
@@ -474,7 +401,8 @@ export class GameOverScene extends Phaser.Scene {
       return;
     }
 
-    const sanitized = sanitizeInitials(this.initials.join(''));
+    const sanitized = sanitizePlayerName(this.playerName);
+    this.playerName = sanitized;
     const { rank } = storageSystem.addLeaderboardEntry(this.summary.mode, {
       initials: sanitized,
       score: this.summary.score,
@@ -482,6 +410,7 @@ export class GameOverScene extends Phaser.Scene {
     });
 
     this.leaderboardSaved = true;
+    this.cursorTimer?.remove();
     audioSystem.unlock();
     audioSystem.playUnlock();
 
@@ -543,38 +472,17 @@ export class GameOverScene extends Phaser.Scene {
         if (event.key === 'Backspace') {
           audioSystem.unlock();
           audioSystem.playButton();
-          this.activeSlot = Math.max(0, this.activeSlot - 1);
-          this.redrawInitialsSlots();
+          this.playerName = this.playerName.slice(0, -1);
+          this.cursorVisible = true;
+          this.redrawNameDisplay();
           return;
         }
-        if (event.key === 'ArrowLeft') {
-          this.activeSlot = (this.activeSlot + 2) % 3;
-          this.redrawInitialsSlots();
-          return;
-        }
-        if (event.key === 'ArrowRight') {
-          this.activeSlot = (this.activeSlot + 1) % 3;
-          this.redrawInitialsSlots();
-          return;
-        }
-        if (event.key === 'ArrowUp') {
+        if (/^[a-zA-Z0-9]$/.test(event.key) && this.playerName.length < MAX_PLAYER_NAME_LENGTH) {
           audioSystem.unlock();
           audioSystem.playButton();
-          this.stepSlotLetter(this.activeSlot, 1);
-          return;
-        }
-        if (event.key === 'ArrowDown') {
-          audioSystem.unlock();
-          audioSystem.playButton();
-          this.stepSlotLetter(this.activeSlot, -1);
-          return;
-        }
-        if (/^[a-zA-Z]$/.test(event.key)) {
-          audioSystem.unlock();
-          audioSystem.playButton();
-          this.initials[this.activeSlot] = event.key.toUpperCase();
-          this.activeSlot = Math.min(2, this.activeSlot + 1);
-          this.redrawInitialsSlots();
+          this.playerName += event.key.toUpperCase();
+          this.cursorVisible = true;
+          this.redrawNameDisplay();
           return;
         }
         return;

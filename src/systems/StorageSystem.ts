@@ -1,5 +1,6 @@
 import type { GameMode } from '../types/game';
 import {
+  DEFAULT_PLAYER_NAME,
   insertLeaderboardEntry,
   MAX_LEADERBOARD_ENTRIES,
   qualifiesForLeaderboard as qualifiesLeaderboardList,
@@ -57,7 +58,7 @@ export function createDefaultSaveData(): SaveData {
       mamak: [],
       'pasar-malam': [],
     },
-    lastInitials: 'AAA',
+    lastInitials: DEFAULT_PLAYER_NAME,
   };
 }
 
@@ -259,6 +260,16 @@ export class StorageSystem {
     this.save(data);
   }
 
+  getPlayerName(): string {
+    return this.getLastInitials();
+  }
+
+  setPlayerName(name: string): string {
+    const sanitized = sanitizeInitials(name);
+    this.setLastInitials(sanitized);
+    return sanitized;
+  }
+
   private normalize(parsed: Partial<SaveData> | null | undefined): SaveData {
     const defaults = createDefaultSaveData();
     if (!parsed || typeof parsed !== 'object') {
@@ -324,7 +335,9 @@ export class StorageSystem {
         continue;
       }
       valid.push({
-        initials: sanitizeInitials(typeof candidate.initials === 'string' ? candidate.initials : 'AAA'),
+        initials: sanitizeInitials(
+          typeof candidate.initials === 'string' ? candidate.initials : DEFAULT_PLAYER_NAME,
+        ),
         score,
         timeSeconds: this.toSafeNonNegativeInt(candidate.timeSeconds),
       });
