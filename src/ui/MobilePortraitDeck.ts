@@ -1,10 +1,12 @@
 import { audioSystem } from '../systems/AudioSystem';
 import { virtualInput } from '../systems/VirtualInput';
+import { initKlccSkylineCanvas } from './KlccSkylineCanvas';
 
 const MAX_KNOB_RADIUS_PX = 36;
 
 /**
  * Binds pointer/touch interactions for the Mobile Portrait Malaysian Handheld Deck:
+ * - Top: Live animated 16-bit KLCC (Petronas Twin Towers) skyline banner
  * - Left: Carved-wood Directional Joystick (#joy-base / #joy-knob)
  * - Right: Chunky Stardew DASH Arcade Button (#btn-dash)
  */
@@ -12,6 +14,8 @@ export function initMobilePortraitDeck(): void {
   if (typeof document === 'undefined') {
     return;
   }
+
+  initKlccSkylineCanvas();
 
   const joyBase = document.getElementById('joy-base');
   const joyKnob = document.getElementById('joy-knob');

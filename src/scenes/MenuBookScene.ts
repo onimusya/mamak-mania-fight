@@ -67,7 +67,7 @@ export class MenuBookScene extends Phaser.Scene {
   }
 
   create(): void {
-    audioSystem.stopBgm();
+    audioSystem.startBgm('mamak');
 
     setDebugState({
       scene: 'MenuBookScene',

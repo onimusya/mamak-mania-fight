@@ -34,7 +34,9 @@ export class TitleScene extends Phaser.Scene {
     this.started = false;
     this.lockedToastContainer = undefined;
     this.lockedToastTimer = undefined;
-    audioSystem.stopBgm();
+    audioSystem.setBossTempo(false);
+    audioSystem.setPaused(false);
+    audioSystem.startBgm('mamak');
 
     const mamakBest = storageSystem.getBestScore('mamak');
     const pasarBest = storageSystem.getBestScore('pasar-malam');
