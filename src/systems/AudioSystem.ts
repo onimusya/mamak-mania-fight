@@ -3,10 +3,19 @@ import type { GameMode } from '../types/game';
 import { storageSystem } from './StorageSystem';
 
 type BgmKey = 'bgm-mamak' | 'bgm-pasar-malam';
+type VoiceKey = 'voice-order' | 'voice-tarik' | 'voice-amuk' | 'voice-aduh' | 'voice-fever';
+
+const VOICE_PRIORITY: Record<VoiceKey, number> = {
+  'voice-order': 1,
+  'voice-tarik': 2,
+  'voice-aduh': 3,
+  'voice-amuk': 4,
+  'voice-fever': 4,
+};
 
 /**
  * ElevenLabs-powered Phaser Audio Engine for MAMAK MANIA.
- * Plays preloaded MP3 BGM (per mode) and SFX via Phaser's SoundManager,
+ * Plays preloaded MP3 BGM (per mode), SFX, and Malaysian voice callouts via Phaser's SoundManager,
  * with bulletproof browser autoplay-unlock handling and safe no-ops in Node/Vitest.
  */
 export class AudioSystem {
@@ -14,6 +23,8 @@ export class AudioSystem {
   private activeBgm: Phaser.Sound.BaseSound | null = null;
   private activeBgmKey: BgmKey | null = null;
   private desiredBgmKey: BgmKey | null = null;
+  private activeVoice: Phaser.Sound.BaseSound | null = null;
+  private activeVoicePriority = 0;
 
   private muted: boolean;
   private bgmPaused = false;
@@ -102,6 +113,7 @@ export class AudioSystem {
     this.desiredBgmKey = null;
     this.bgmPaused = false;
     this.bossTempo = false;
+    this.stopVoice();
     if (this.activeBgm) {
       try {
         this.activeBgm.stop();
@@ -116,6 +128,17 @@ export class AudioSystem {
 
   setPaused(paused: boolean): void {
     this.bgmPaused = paused;
+    if (this.activeVoice) {
+      try {
+        if (paused && this.activeVoice.isPlaying) {
+          this.activeVoice.pause();
+        } else if (!paused && this.activeVoice.isPaused) {
+          this.activeVoice.resume();
+        }
+      } catch {
+        // Ignore transient voice pause/resume errors.
+      }
+    }
     if (!this.activeBgm) return;
     try {
       if (paused) {
@@ -177,6 +200,101 @@ export class AudioSystem {
 
   playGameOver(): void {
     this.playSfx('sfx-gameover', 0.75, 1.0);
+  }
+
+  playVoiceOrder(): void {
+    this.playVoice('voice-order', 0.9);
+  }
+
+  playVoiceTarik(): void {
+    this.playVoice('voice-tarik', 0.9);
+  }
+
+  playVoiceAmuk(): void {
+    this.playVoice('voice-amuk', 0.9);
+  }
+
+  playVoiceAduh(): void {
+    this.playVoice('voice-aduh', 0.9);
+  }
+
+  playVoiceFever(): void {
+    this.playVoice('voice-fever', 0.9);
+  }
+
+  stopVoice(): void {
+    if (!this.activeVoice) return;
+    try {
+      this.activeVoice.stop();
+      this.activeVoice.destroy();
+    } catch {
+      // Ignore cleanup errors.
+    }
+    this.activeVoice = null;
+    this.activeVoicePriority = 0;
+  }
+
+  private playVoice(key: VoiceKey, volume = 0.9): void {
+    if (this.muted || !this.soundManager) return;
+
+    const priority = VOICE_PRIORITY[key];
+    if (this.activeVoice && this.activeVoice.isPlaying) {
+      if (priority <= this.activeVoicePriority) {
+        return;
+      }
+      this.stopVoice();
+    } else if (this.activeVoice) {
+      this.stopVoice();
+    }
+
+    const startVoice = () => {
+      if (this.muted || !this.soundManager) return;
+      if (!this.soundManager.game?.cache?.audio?.exists(key)) return;
+      if (this.activeVoice && this.activeVoice.isPlaying) {
+        if (priority <= this.activeVoicePriority) {
+          return;
+        }
+        this.stopVoice();
+      }
+
+      try {
+        const voice = this.soundManager.add(key, { volume });
+        this.activeVoice = voice;
+        this.activeVoicePriority = priority;
+        voice.once('complete', () => {
+          if (this.activeVoice === voice) {
+            this.activeVoice = null;
+            this.activeVoicePriority = 0;
+          }
+          try {
+            voice.destroy();
+          } catch {
+            // Ignore cleanup errors.
+          }
+        });
+        voice.play();
+      } catch {
+        // Ignore playback errors in headless environments.
+      }
+    };
+
+    try {
+      const webAudio = this.soundManager as Phaser.Sound.WebAudioSoundManager;
+      if (webAudio.context && webAudio.context.state === 'suspended') {
+        void webAudio.context
+          .resume()
+          .then(() => {
+            startVoice();
+          })
+          .catch(() => {
+            // Ignore autoplay restriction rejections.
+          });
+        return;
+      }
+      startVoice();
+    } catch {
+      // Ignore playback errors in headless environments.
+    }
   }
 
   private playSfx(key: string, volume: number, rate = 1.0): void {

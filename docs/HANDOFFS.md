@@ -73,3 +73,15 @@ Chronological record of completed tasks, subagent owners, critic verdicts, and c
   - Generated 12 custom ElevenLabs audio assets via `scripts/generate-elevenlabs-audio.mjs`: 2 full ElevenLabs Music tracks (`bgm-mamak.mp3`, `bgm-pasar-malam.mp3`) and 10 Sound Effects (`sfx-catch.mp3`, `sfx-teh-tarik.mp3`, `sfx-dash.mp3`, `sfx-miss.mp3`, `sfx-bomb.mp3`, `sfx-boss-warning.mp3`, `sfx-button.mp3`, `sfx-locked.mp3`, `sfx-unlock.mp3`, `sfx-gameover.mp3`).
   - Upgraded `BootScene.ts` and `AudioSystem.ts` to preload and play all MP3s via Phaser's `SoundManager` with bulletproof browser autoplay-unlock handling, mode-specific BGM, Angry Chef `1.12x` tempo boost, and combo pitch scaling.
   - Verified live (`45/45` HTTP 200 including all 12 MP3s, 0 console errors) and 30/30 Vitest tests + `tsc --noEmit && vite build` green.
+
+---
+
+## 2026-11-29 — Task 005: Option 1 Expansion (Malaysian Voices, Power-Ups & Sambal Fever)
+- **Builder:** Option 1 Expansion Builder (`self`) + Power-Up Pixel Artist (`image-generator`)
+- **Critic:** Option 1 Expansion QA Critic (`browser`, fresh context)
+- **Status:** Done (**PASS**)
+- **Summary:**
+  - Generated 5 ElevenLabs Malaysian voice callouts (`voice-order.mp3`, `voice-tarik.mp3`, `voice-amuk.mp3`, `voice-aduh.mp3`, `voice-fever.mp3`) via `eleven_multilingual_v2` and wired anti-overlap voice playback in `AudioSystem.ts`.
+  - Generated & sliced transparent 16-bit sprites for **Milo Dinosaur** (`milo-dino.png`) and **Kopi O** (`kopi-o.png`).
+  - Implemented `PowerUpSystem.ts`: 5s Milo Dinosaur food magnet (golden-chocolate ring + HUD timer pill, never pulls hazards), rare Kopi O +1 heart heal when `lives < 3`, and 6s **Sambal Fever** (`2×` score bonus + glowing border + banner at 20-combo streak).
+  - Verified live (`49/49` HTTP 200, 0 console errors, Milo Dinosaur & Kopi O observed in-game) and **38/38 Vitest tests** + `tsc --noEmit && vite build` passed.

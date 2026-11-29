@@ -238,4 +238,11 @@ $itemNames = @(
 [SpriteProcessor]::ProcessItemsGrid("$root\assets\sprites\items-sheet-raw.jpg", 4, 3, 28, 28, $itemNames, "$root\public\assets\sprites", "$root\public\assets\sprites\items-sheet.png")
 Copy-Item "$root\public\assets\sprites\items-sheet.png" "$root\assets\sprites\items-sheet.png" -Force
 
+if (Test-Path "$root\assets\sprites\powerups-sheet-raw.jpg") {
+    Write-Host "Processing powerups-sheet (2x1 grid @ 28x28)..."
+    $powerupNames = @("milo-dino", "kopi-o")
+    [SpriteProcessor]::ProcessItemsGrid("$root\assets\sprites\powerups-sheet-raw.jpg", 2, 1, 28, 28, $powerupNames, "$root\public\assets\sprites", "$root\public\assets\sprites\powerups-sheet.png")
+    Copy-Item "$root\public\assets\sprites\powerups-sheet.png" "$root\assets\sprites\powerups-sheet.png" -Force
+}
+
 Write-Host "All assets processed successfully!"

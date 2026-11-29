@@ -10,6 +10,11 @@ export interface BombHitResult {
   isGameOver: boolean;
 }
 
+export interface HealLifeResult {
+  lives: number;
+  healed: boolean;
+}
+
 export function getMultiplierForCombo(combo: number): number {
   if (combo >= 20) {
     return 5;
@@ -51,6 +56,10 @@ export class ScoreSystem {
     return this._lives;
   }
 
+  get maxLives(): number {
+    return this.initialLives;
+  }
+
   get multiplier(): number {
     return getMultiplierForCombo(this._combo);
   }
@@ -59,9 +68,10 @@ export class ScoreSystem {
     return this._lives <= 0;
   }
 
-  catchFood(basePoints: number, bonusCombo = 0): CatchResult {
+  catchFood(basePoints: number, bonusCombo = 0, feverFactor = 1): CatchResult {
     const safePoints = Math.max(0, Math.floor(basePoints));
     const safeBonus = Math.max(0, Math.floor(bonusCombo));
+    const safeFever = Number.isFinite(feverFactor) && feverFactor > 0 ? feverFactor : 1;
 
     this._combo += 1 + safeBonus;
     if (this._combo > this._maxCombo) {
@@ -69,7 +79,7 @@ export class ScoreSystem {
     }
 
     const multiplier = getMultiplierForCombo(this._combo);
-    const pointsAdded = safePoints * multiplier;
+    const pointsAdded = Math.round(safePoints * multiplier * safeFever);
     this._score += pointsAdded;
 
     return {
@@ -78,6 +88,17 @@ export class ScoreSystem {
       combo: this._combo,
       score: this._score,
     };
+  }
+
+  /**
+   * Restores +1 life up to maxLives (default 3).
+   */
+  healLife(): HealLifeResult {
+    if (this._lives >= this.initialLives) {
+      return { lives: this._lives, healed: false };
+    }
+    this._lives = Math.min(this.initialLives, this._lives + 1);
+    return { lives: this._lives, healed: true };
   }
 
   /**

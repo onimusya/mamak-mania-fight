@@ -15,6 +15,11 @@ const AUDIO_ASSETS = [
   'sfx-locked',
   'sfx-unlock',
   'sfx-gameover',
+  'voice-order',
+  'voice-tarik',
+  'voice-amuk',
+  'voice-aduh',
+  'voice-fever',
 ] as const;
 
 const ITEM_SPRITES = [
@@ -29,6 +34,8 @@ const ITEM_SPRITES = [
   'cendol',
   'keropok-lekor',
   'mercun',
+  'milo-dino',
+  'kopi-o',
   'heart',
 ] as const;
 

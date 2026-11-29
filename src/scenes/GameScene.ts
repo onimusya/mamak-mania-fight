@@ -8,6 +8,12 @@ import {
   getLaunchSpeed,
   getThrowIntervalMs,
 } from '../systems/DifficultySystem';
+import {
+  canSpawnKopiO,
+  canSpawnMiloDino,
+  MAGNET_PULL_RADIUS,
+  PowerUpSystem,
+} from '../systems/PowerUpSystem';
 import { ScoreSystem } from '../systems/ScoreSystem';
 import { shouldUnlockPasarMalam, storageSystem } from '../systems/StorageSystem';
 import {
@@ -24,6 +30,8 @@ import {
   type GameMode,
   getFoodsForMode,
   getHazardForMode,
+  KOPI_O_DEF,
+  MILO_DINO_DEF,
   NATIVE_HEIGHT,
   NATIVE_WIDTH,
   PALETTE,
@@ -74,6 +82,7 @@ export class GameScene extends Phaser.Scene {
   private mode: GameMode = 'mamak';
   private scoreSystem!: ScoreSystem;
   private bossSystem!: BossSystem;
+  private powerUpSystem!: PowerUpSystem;
 
   private chef!: Phaser.GameObjects.Sprite;
   private chefY = MAMAK_CHEF_Y;
@@ -97,6 +106,8 @@ export class GameScene extends Phaser.Scene {
   private elapsedMs = 0;
   private nextThrowAtMs = 650;
   private nextTehTarikAtMs = 10000;
+  private nextMiloDinoAtMs = 17000;
+  private nextKopiOAtMs = 14000;
 
   private itemsGroup!: Phaser.Physics.Arcade.Group;
 
@@ -125,9 +136,15 @@ export class GameScene extends Phaser.Scene {
   private dashButton!: WoodButtonHandle;
   private mobileHintText?: Phaser.GameObjects.Text;
 
-  // Boss Warning Banner & Unlock Toast
+  // Boss Warning Banner, Power-Up / Fever Visuals & Unlock Toast
   private bossBannerContainer!: Phaser.GameObjects.Container;
   private unlockToastContainer!: Phaser.GameObjects.Container;
+  private magnetRingGraphics!: Phaser.GameObjects.Graphics;
+  private magnetHudContainer!: Phaser.GameObjects.Container;
+  private magnetHudText!: Phaser.GameObjects.Text;
+  private feverBorderGraphics!: Phaser.GameObjects.Graphics;
+  private feverBannerContainer!: Phaser.GameObjects.Container;
+  private feverBannerText!: Phaser.GameObjects.Text;
 
   // Pause Modal
   private pauseModalContainer!: Phaser.GameObjects.Container;
@@ -144,9 +161,12 @@ export class GameScene extends Phaser.Scene {
   create(): void {
     this.scoreSystem = new ScoreSystem(3);
     this.bossSystem = new BossSystem();
+    this.powerUpSystem = new PowerUpSystem();
     this.elapsedMs = 0;
     this.nextThrowAtMs = 650;
     this.nextTehTarikAtMs = getNextTehTarikDelayMs(true);
+    this.nextMiloDinoAtMs = Phaser.Math.Between(16000, 20000);
+    this.nextKopiOAtMs = Phaser.Math.Between(13000, 17000);
     this.chefY = this.mode === 'pasar-malam' ? PASAR_CHEF_Y : MAMAK_CHEF_Y;
     this.throwOriginY = this.mode === 'pasar-malam' ? PASAR_THROW_ORIGIN_Y : MAMAK_THROW_ORIGIN_Y;
     this.chefBaseX = 240;
@@ -171,9 +191,10 @@ export class GameScene extends Phaser.Scene {
     this.physics.world.resume();
     this.tweens.resumeAll();
 
-    // Start upbeat 16-bit BGM
+    // Start upbeat 16-bit BGM & opening Malaysian voice callout
     audioSystem.setBossTempo(false);
     audioSystem.startBgm(this.mode);
+    audioSystem.playVoiceOrder();
 
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
       audioSystem.setBossTempo(false);
@@ -230,6 +251,7 @@ export class GameScene extends Phaser.Scene {
 
     this.setupHud();
     this.setupBossBanner();
+    this.setupPowerUpVisuals();
     this.setupUnlockToast();
     this.setupPauseModal();
     this.setupInput();
@@ -246,6 +268,10 @@ export class GameScene extends Phaser.Scene {
 
     if (!this.isEnding) {
       this.elapsedMs += dt;
+      const powerUpTick = this.powerUpSystem.update(dt);
+      if (powerUpTick.feverEnded) {
+        this.onSambalFeverEnd();
+      }
       this.checkPasarMalamUnlock();
       this.updateBossEvent(dt);
       this.updateChef(dt);
@@ -254,6 +280,7 @@ export class GameScene extends Phaser.Scene {
     }
 
     this.updateFallingItems(dt);
+    this.updatePowerUpVisuals();
     this.updateDashBar();
     this.timerText.setText(formatTimeMMSS(this.elapsedMs / 1000));
     this.publishDebugState();
@@ -509,6 +536,56 @@ export class GameScene extends Phaser.Scene {
     this.bossBannerContainer.setAlpha(0);
   }
 
+  private setupPowerUpVisuals(): void {
+    // Pulsing golden-chocolate magnetic ring around the customer
+    this.magnetRingGraphics = this.add.graphics().setDepth(9);
+
+    // Warm golden-chili border glow during Sambal Fever
+    this.feverBorderGraphics = this.add.graphics().setDepth(19);
+
+    // Compact carved-wood Magnet status pill in the top-center HUD gap
+    this.magnetHudContainer = this.add.container(212, 20).setDepth(24);
+    const magnetPanel = createWoodPanel(this, -56, -10, 112, 20, {
+      fillColor: PALETTE.woodDark,
+      frameColor: PALETTE.goldAccent,
+      highlightColor: 0xffe066,
+      shadowColor: PALETTE.woodMid,
+    });
+    this.magnetHudText = this.add
+      .text(0, 0, 'MAGNET 5.0s', {
+        fontFamily: FONT_FAMILY,
+        fontSize: '6px',
+        color: PALETTE.hex.goldAccent,
+        stroke: PALETTE.hex.woodOutline,
+        strokeThickness: 2,
+      })
+      .setOrigin(0.5);
+    this.magnetHudContainer.add([magnetPanel, this.magnetHudText]);
+    this.magnetHudContainer.setVisible(false);
+
+    // Carved-wood Sambal Fever banner (dynamically shifts below Boss banner if both are active)
+    this.feverBannerContainer = this.add.container(NATIVE_WIDTH / 2, 52).setDepth(33);
+    const feverPanel = createWoodPanel(this, -112, -13, 224, 26, {
+      fillColor: PALETTE.goldAccent,
+      frameColor: PALETTE.chiliRed,
+      highlightColor: 0xff8a3d,
+      shadowColor: PALETTE.woodDark,
+      rivets: true,
+    });
+    this.feverBannerText = this.add
+      .text(0, 0, 'SAMBAL FEVER! 2X', {
+        fontFamily: FONT_FAMILY,
+        fontSize: '8px',
+        color: PALETTE.hex.chiliRed,
+        stroke: PALETTE.hex.woodOutline,
+        strokeThickness: 3,
+      })
+      .setOrigin(0.5);
+    this.feverBannerContainer.add([feverPanel, this.feverBannerText]);
+    this.feverBannerContainer.setVisible(false);
+    this.feverBannerContainer.setAlpha(0);
+  }
+
   private setupPauseModal(): void {
     this.pauseModalContainer = this.add.container(0, 0).setDepth(45);
 
@@ -722,6 +799,7 @@ export class GameScene extends Phaser.Scene {
   private onBossTelegraphStart(): void {
     this.bossVisualActive = true;
     audioSystem.playBossWarning();
+    audioSystem.playVoiceAmuk();
     audioSystem.setBossTempo(true);
     this.cameras.main.shake(220, 0.005);
 
@@ -929,17 +1007,42 @@ export class GameScene extends Phaser.Scene {
       return;
     }
 
-    // Periodic Teh Tarik curved bonus spawn
+    const elapsedSec = this.elapsedMs / 1000;
+
+    // Periodic Teh Tarik curved bonus spawn (boosted frequency during Sambal Fever!)
     if (this.elapsedMs >= this.nextTehTarikAtMs) {
       this.spawnTehTarik(this.chef.x);
-      this.nextTehTarikAtMs = this.elapsedMs + getNextTehTarikDelayMs(false);
+      const baseDelay = getNextTehTarikDelayMs(false);
+      const nextDelay = this.powerUpSystem.isFeverActive()
+        ? Math.max(2400, Math.round(baseDelay * 0.42))
+        : baseDelay;
+      this.nextTehTarikAtMs = this.elapsedMs + nextDelay;
+    }
+
+    // Periodic Milo Dinosaur (Food Magnet) power-up every ~16-20s when magnet is not active
+    if (this.elapsedMs >= this.nextMiloDinoAtMs) {
+      if (canSpawnMiloDino(this.powerUpSystem.isMagnetActive())) {
+        this.spawnPowerUp(MILO_DINO_DEF, elapsedSec, 0xd48b28);
+        this.nextMiloDinoAtMs = this.elapsedMs + Phaser.Math.Between(16000, 20000);
+      } else {
+        this.nextMiloDinoAtMs = this.elapsedMs + 2500;
+      }
+    }
+
+    // Rare Kopi O (+1 Heart) power-up when lives < maxLives
+    if (this.elapsedMs >= this.nextKopiOAtMs) {
+      if (canSpawnKopiO(this.scoreSystem.lives, this.scoreSystem.maxLives)) {
+        this.spawnPowerUp(KOPI_O_DEF, elapsedSec, 0xffc6b8);
+        this.nextKopiOAtMs = this.elapsedMs + Phaser.Math.Between(16000, 22000);
+      } else {
+        this.nextKopiOAtMs = this.elapsedMs + 3000;
+      }
     }
 
     if (this.elapsedMs < this.nextThrowAtMs) {
       return;
     }
 
-    const elapsedSec = this.elapsedMs / 1000;
     this.spawnNormalItem(elapsedSec);
     const interval = getThrowIntervalMs(elapsedSec, this.mode);
     const jitter = Phaser.Math.Between(-90, 90);
@@ -1004,6 +1107,53 @@ export class GameScene extends Phaser.Scene {
     sprite.setData('itemData', itemData);
   }
 
+  private spawnPowerUp(def: FoodDefinition, elapsedSec: number, glowColor: number): void {
+    if (!this.bossVisualActive) {
+      this.chef.play('chef-throw');
+      this.chefThrowAnimUntil = this.elapsedMs + 240;
+    }
+
+    const targetX = Phaser.Math.Clamp(
+      this.chef.x + Phaser.Math.Between(-120, 120),
+      68,
+      412,
+    );
+
+    const glow = this.add
+      .circle(Math.round(this.chef.x), this.throwOriginY, 15, glowColor, 0.36)
+      .setDepth(8);
+
+    const sprite = this.itemsGroup.create(
+      Math.round(this.chef.x),
+      this.throwOriginY,
+      def.key,
+    ) as Phaser.Physics.Arcade.Sprite;
+
+    sprite.setDepth(9);
+    const body = sprite.body as Phaser.Physics.Arcade.Body;
+    body.setSize(22, 22);
+    body.setOffset(3, 3);
+
+    const gravityY = getGravityY(elapsedSec, this.mode) * (def.gravityScale ?? 0.85);
+    const launchSpeed = getLaunchSpeed(elapsedSec, this.mode) * 0.92;
+    const vy = -launchSpeed * Phaser.Math.FloatBetween(0.6, 0.8);
+    const dy = PLAYER_Y - this.throwOriginY;
+    const disc = vy * vy + 2 * gravityY * dy;
+    const flightTime = (-vy + Math.sqrt(Math.max(1, disc))) / gravityY;
+    const vx = (targetX - this.chef.x) / Math.max(0.4, flightTime);
+
+    body.setGravityY(gravityY);
+    body.setVelocity(vx, vy);
+
+    const itemData: FallingItemData = {
+      def,
+      spinSpeed: Phaser.Math.FloatBetween(-45, 45),
+      ageSec: 0,
+      glow,
+    };
+    sprite.setData('itemData', itemData);
+  }
+
   private spawnTehTarik(originX: number): void {
     if (!this.bossVisualActive) {
       this.chef.play('chef-throw');
@@ -1049,6 +1199,9 @@ export class GameScene extends Phaser.Scene {
   private updateFallingItems(dt: number): void {
     const dtSec = dt / 1000;
     const children = this.itemsGroup.getChildren() as Phaser.Physics.Arcade.Sprite[];
+    const magnetActive = !this.isEnding && this.powerUpSystem.isMagnetActive();
+    const trayX = this.player.x;
+    const trayY = this.player.y - 6;
 
     for (const item of children) {
       if (!item.active) continue;
@@ -1057,7 +1210,27 @@ export class GameScene extends Phaser.Scene {
 
       data.ageSec += dtSec;
 
-      if (data.curved) {
+      // Milo Dinosaur Magnet: smoothly pull nearby 'food' and 'bonus' items (NEVER 'hazard'!)
+      let magnetPulled = false;
+      if (magnetActive && (data.def.kind === 'food' || data.def.kind === 'bonus')) {
+        const dx = trayX - item.x;
+        const dy = trayY - item.y;
+        const dist = Math.hypot(dx, dy);
+        if (dist > 1 && dist <= MAGNET_PULL_RADIUS) {
+          magnetPulled = true;
+          data.curved = undefined;
+          const closeness = 1 - dist / MAGNET_PULL_RADIUS;
+          const pullSpeed = 230 + closeness * 210;
+          item.x += (dx / dist) * pullSpeed * dtSec;
+          item.y += (dy / dist) * pullSpeed * dtSec;
+          const body = item.body as Phaser.Physics.Arcade.Body | null;
+          if (body) {
+            body.setVelocity(body.velocity.x * 0.84, Math.min(body.velocity.y, 120));
+          }
+        }
+      }
+
+      if (data.curved && !magnetPulled) {
         const nextX = computeCurvedX(
           data.curved.originX,
           data.ageSec,
@@ -1095,6 +1268,37 @@ export class GameScene extends Phaser.Scene {
         }
       } else {
         item.angle += data.spinSpeed * dtSec;
+        if (data.glow && data.glow.active) {
+          data.glow.setPosition(Math.round(item.x), Math.round(item.y));
+          data.glow.setScale(0.92 + Math.sin(data.ageSec * 9) * 0.14);
+        }
+
+        // Subtle warm sparkles on falling power-ups
+        if (
+          (data.def.kind === 'powerup-magnet' || data.def.kind === 'powerup-heal') &&
+          Math.random() < 0.36
+        ) {
+          const tint =
+            data.def.kind === 'powerup-magnet'
+              ? Math.random() < 0.55
+                ? PALETTE.goldAccent
+                : 0x8f563b
+              : Math.random() < 0.55
+                ? 0xfff6d6
+                : PALETTE.chiliRed;
+          const p = this.add
+            .image(item.x + Phaser.Math.Between(-6, 6), item.y - 5, 'px')
+            .setTint(tint)
+            .setScale(1.4)
+            .setDepth(8);
+          this.tweens.add({
+            targets: p,
+            y: p.y - 10,
+            alpha: 0,
+            duration: 260,
+            onComplete: () => p.destroy(),
+          });
+        }
       }
 
       // Hazard spark flicker (extra lively bright red/gold sparks for Pasar Malam Mercun)
@@ -1127,6 +1331,9 @@ export class GameScene extends Phaser.Scene {
       if (item.y >= GROUND_MISS_Y) {
         if (data.def.kind === 'food' || data.def.kind === 'bonus') {
           this.handleFoodMiss(item, data);
+        } else if (data.def.kind === 'powerup-magnet' || data.def.kind === 'powerup-heal') {
+          // Missing a power-up cleans it up without resetting combo or costing a life
+          this.destroyItemWithExtras(item, data);
         } else {
           this.handleBombGroundDetonate(item, data);
         }
@@ -1158,9 +1365,77 @@ export class GameScene extends Phaser.Scene {
         return;
       }
       this.handleBombHit(item, data);
+    } else if (data.def.kind === 'powerup-magnet' || data.def.kind === 'powerup-heal') {
+      this.handlePowerUpCatch(item, data);
     } else {
       this.handleFoodCatch(item, data);
     }
+  }
+
+  private handlePowerUpCatch(item: Phaser.Physics.Arcade.Sprite, data: FallingItemData): void {
+    const x = Math.round(item.x);
+    const y = Math.round(item.y);
+    const def = data.def;
+    this.destroyItemWithExtras(item, data);
+
+    const prevMultiplier = this.scoreSystem.multiplier;
+    const result = this.scoreSystem.catchFood(
+      def.points,
+      def.bonusCombo,
+      this.powerUpSystem.getScoreFactor(),
+    );
+    const tieredUp = result.multiplier > prevMultiplier;
+
+    // Happy squash-and-stretch on customer catch
+    this.tweens.killTweensOf(this.player);
+    this.player.setScale(1, 1);
+    this.tweens.add({
+      targets: this.player,
+      scaleX: 1.24,
+      scaleY: 0.82,
+      duration: 90,
+      yoyo: true,
+      ease: 'Quad.easeOut',
+    });
+
+    if (def.kind === 'powerup-magnet') {
+      this.powerUpSystem.activateMagnet();
+      audioSystem.playTehTarik();
+      this.spawnFloatingText(x, y - 14, 'MILO MAGNET! 5S', PALETTE.hex.goldAccent, 9);
+      this.spawnBurst(x, y, PALETTE.goldAccent, 8);
+      this.spawnBurst(x, y - 4, PALETTE.woodMid, 6);
+    } else {
+      const healRes = this.scoreSystem.healLife();
+      audioSystem.playUnlock();
+      if (healRes.healed) {
+        this.spawnFloatingText(x, y - 14, '+1 HEART! KOPI O!', '#FFF6D6', 9);
+        this.syncHud(result.combo > 0, tieredUp);
+        const restoredHeart = this.heartSprites[healRes.lives - 1];
+        if (restoredHeart) {
+          this.tweens.killTweensOf(restoredHeart);
+          restoredHeart.setDisplaySize(14, 14);
+          this.tweens.add({
+            targets: restoredHeart,
+            displayWidth: 20,
+            displayHeight: 20,
+            duration: 140,
+            yoyo: true,
+            ease: 'Back.easeOut',
+          });
+        }
+      } else {
+        this.spawnFloatingText(x, y - 12, `KOPI O! +${result.pointsAdded}`, PALETTE.hex.goldAccent, 9);
+      }
+      this.spawnBurst(x, y, 0xfff6d6, 7);
+      this.spawnBurst(x, y - 4, PALETTE.chiliRed, 7);
+    }
+
+    if (this.powerUpSystem.checkFeverTrigger(result.combo)) {
+      this.onSambalFeverStart();
+    }
+
+    this.syncHud(result.combo > 0, tieredUp);
+    this.checkPasarMalamUnlock();
   }
 
   private handleFoodCatch(item: Phaser.Physics.Arcade.Sprite, data: FallingItemData): void {
@@ -1171,7 +1446,8 @@ export class GameScene extends Phaser.Scene {
     this.destroyItemWithExtras(item, data);
 
     const prevMultiplier = this.scoreSystem.multiplier;
-    const result = this.scoreSystem.catchFood(def.points, def.bonusCombo);
+    const feverFactor = this.powerUpSystem.getScoreFactor();
+    const result = this.scoreSystem.catchFood(def.points, def.bonusCombo, feverFactor);
     const tieredUp = result.multiplier > prevMultiplier;
 
     // Squash-and-stretch on customer catch
@@ -1188,24 +1464,128 @@ export class GameScene extends Phaser.Scene {
 
     if (isBonus) {
       audioSystem.playTehTarik();
+      audioSystem.playVoiceTarik();
       this.spawnFloatingText(x, y - 12, `TARIK! +${result.pointsAdded}`, PALETTE.hex.goldAccent, 10);
       this.spawnBurst(x, y, PALETTE.goldAccent, 8);
       this.spawnBurst(x, y - 4, 0xfff6d6, 6);
     } else {
       audioSystem.playCatch(result.multiplier);
       const color =
-        result.multiplier >= 3
+        feverFactor > 1
           ? PALETTE.hex.goldAccent
-          : result.multiplier >= 2
-            ? '#FFE066'
-            : PALETTE.hex.parchment;
+          : result.multiplier >= 3
+            ? PALETTE.hex.goldAccent
+            : result.multiplier >= 2
+              ? '#FFE066'
+              : PALETTE.hex.parchment;
       this.spawnFloatingText(x, y - 10, `+${result.pointsAdded}`, color);
       this.spawnBurst(x, y, PALETTE.goldAccent, 4);
       this.spawnBurst(x, y, PALETTE.parchment, 3);
     }
 
+    if (this.powerUpSystem.checkFeverTrigger(result.combo)) {
+      this.onSambalFeverStart();
+    }
+
     this.syncHud(result.combo > 0, tieredUp);
     this.checkPasarMalamUnlock();
+  }
+
+  private onSambalFeverStart(): void {
+    audioSystem.playVoiceFever();
+    this.cameras.main.shake(180, 0.006);
+    this.cameras.main.flash(140, 255, 196, 56, false);
+
+    // Boost Teh Tarik appearance immediately during the Fever window
+    this.nextTehTarikAtMs = Math.min(this.nextTehTarikAtMs, this.elapsedMs + 1600);
+
+    const bannerY = this.bossVisualActive ? 84 : 52;
+    this.tweens.killTweensOf(this.feverBannerContainer);
+    this.feverBannerContainer.setVisible(true);
+    this.feverBannerContainer.setAlpha(1);
+    this.feverBannerContainer.setY(bannerY - 12);
+    this.feverBannerContainer.setScale(0.84);
+    this.tweens.add({
+      targets: this.feverBannerContainer,
+      y: bannerY,
+      scale: 1,
+      duration: 180,
+      ease: 'Back.easeOut',
+      onComplete: () => {
+        if (this.powerUpSystem.isFeverActive()) {
+          this.tweens.add({
+            targets: this.feverBannerContainer,
+            scale: 1.05,
+            duration: 240,
+            yoyo: true,
+            repeat: -1,
+            ease: 'Sine.easeInOut',
+          });
+        }
+      },
+    });
+
+    this.spawnBurst(NATIVE_WIDTH / 2 - 96, bannerY, PALETTE.goldAccent, 7);
+    this.spawnBurst(NATIVE_WIDTH / 2 + 96, bannerY, PALETTE.chiliRed, 7);
+  }
+
+  private onSambalFeverEnd(): void {
+    this.feverBorderGraphics.clear();
+    this.tweens.killTweensOf(this.feverBannerContainer);
+    this.tweens.add({
+      targets: this.feverBannerContainer,
+      alpha: 0,
+      y: this.feverBannerContainer.y - 10,
+      duration: 220,
+      ease: 'Quad.easeIn',
+      onComplete: () => {
+        this.feverBannerContainer.setVisible(false);
+      },
+    });
+  }
+
+  private updatePowerUpVisuals(): void {
+    // 1. Milo Dinosaur Magnet ring & HUD badge
+    this.magnetRingGraphics.clear();
+    if (!this.isEnding && this.powerUpSystem.isMagnetActive()) {
+      const secs = this.powerUpSystem.getMagnetSecondsLeft();
+      const pulse = 0.5 + 0.5 * Math.sin(this.elapsedMs * 0.015);
+      const cx = Math.round(this.player.x);
+      const cy = Math.round(this.player.y - 4);
+
+      this.magnetRingGraphics.lineStyle(2, PALETTE.woodMid, 0.45 + pulse * 0.25);
+      this.magnetRingGraphics.strokeCircle(cx, cy, Math.round(28 + pulse * 5));
+      this.magnetRingGraphics.lineStyle(2, PALETTE.goldAccent, 0.55 + pulse * 0.3);
+      this.magnetRingGraphics.strokeCircle(cx, cy, Math.round(23 + pulse * 3));
+
+      this.magnetHudContainer.setVisible(true);
+      this.magnetHudText.setText(`MAGNET ${secs.toFixed(1)}s`);
+    } else {
+      this.magnetHudContainer.setVisible(false);
+    }
+
+    // 2. Sambal Fever pulsing golden-chili border glow & non-overlapping banner Y
+    this.feverBorderGraphics.clear();
+    if (!this.isEnding && this.powerUpSystem.isFeverActive()) {
+      const pulse = 0.5 + 0.5 * Math.sin(this.elapsedMs * 0.014);
+      const outerAlpha = 0.28 + pulse * 0.22;
+      const innerAlpha = 0.16 + pulse * 0.16;
+
+      this.feverBorderGraphics.lineStyle(6, PALETTE.chiliRed, outerAlpha);
+      this.feverBorderGraphics.strokeRect(3, 3, NATIVE_WIDTH - 6, NATIVE_HEIGHT - 6);
+      this.feverBorderGraphics.lineStyle(3, PALETTE.goldAccent, innerAlpha);
+      this.feverBorderGraphics.strokeRect(7, 7, NATIVE_WIDTH - 14, NATIVE_HEIGHT - 14);
+
+      const targetBannerY = this.bossVisualActive ? 84 : 52;
+      if (Math.abs(this.feverBannerContainer.y - targetBannerY) > 1) {
+        this.feverBannerContainer.setY(
+          Phaser.Math.Linear(this.feverBannerContainer.y, targetBannerY, 0.2),
+        );
+      }
+      this.feverBannerText.setText(
+        `SAMBAL FEVER! 2X  ${this.powerUpSystem.getFeverSecondsLeft().toFixed(1)}s`,
+      );
+    }
   }
 
   private handleFoodMiss(item: Phaser.Physics.Arcade.Sprite, data: FallingItemData): void {
@@ -1218,6 +1598,7 @@ export class GameScene extends Phaser.Scene {
 
     // Missing food resets combo ONLY — never costs a life.
     this.scoreSystem.missFood();
+    this.powerUpSystem.checkFeverTrigger(0);
     audioSystem.playMiss();
     this.spawnFloatingText(x, GROUND_MISS_Y - 12, 'MISS!', PALETTE.hex.parchmentShade, 7);
     this.syncHud(false, false);
@@ -1248,10 +1629,12 @@ export class GameScene extends Phaser.Scene {
     this.destroyItemWithExtras(item, data);
 
     const result = this.scoreSystem.hitBomb();
+    this.powerUpSystem.checkFeverTrigger(0);
     this.invulnUntil = this.elapsedMs + INVULN_DURATION_MS;
     this.hurtAnimUntil = this.elapsedMs + 340;
     this.player.play('customer-hurt');
     audioSystem.playBombHit(1.0);
+    audioSystem.playVoiceAduh();
 
     this.cameras.main.shake(220, 0.014);
     this.cameras.main.flash(110, 255, 110, 40, false);
@@ -1593,6 +1976,8 @@ export class GameScene extends Phaser.Scene {
       bossState: this.bossSystem.state,
       muted: audioSystem.isMuted(),
       pasarMalamUnlocked: storageSystem.isPasarMalamUnlocked(),
+      magnetActive: this.powerUpSystem.isMagnetActive(),
+      feverActive: this.powerUpSystem.isFeverActive(),
     });
   }
 }

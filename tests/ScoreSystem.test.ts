@@ -112,4 +112,45 @@ describe('ScoreSystem', () => {
     expect(sys.lives).toBe(3);
     expect(sys.isGameOver).toBe(false);
   });
+
+  it('healLife restores +1 life up to maxLives (3) and reports healed flag accurately', () => {
+    const sys = new ScoreSystem(3);
+    expect(sys.maxLives).toBe(3);
+
+    // Already full -> no heal
+    expect(sys.healLife()).toEqual({ lives: 3, healed: false });
+
+    // Lose 2 lives -> heal twice, then cap at 3
+    sys.hitBomb();
+    sys.hitBomb();
+    expect(sys.lives).toBe(1);
+
+    expect(sys.healLife()).toEqual({ lives: 2, healed: true });
+    expect(sys.lives).toBe(2);
+
+    expect(sys.healLife()).toEqual({ lives: 3, healed: true });
+    expect(sys.lives).toBe(3);
+
+    expect(sys.healLife()).toEqual({ lives: 3, healed: false });
+    expect(sys.lives).toBe(3);
+  });
+
+  it('catchFood applies optional feverFactor (e.g. 2x during Sambal Fever)', () => {
+    const sys = new ScoreSystem(3);
+
+    // Build to combo 19 first
+    sys.catchFood(20, 18); // combo 19 -> x3
+    const beforeScore = sys.score;
+
+    // 20th catch with feverFactor = 2 -> base 30 * x5 * 2 = 300
+    const feverCatch = sys.catchFood(30, 0, 2);
+    expect(feverCatch.combo).toBe(20);
+    expect(feverCatch.multiplier).toBe(5);
+    expect(feverCatch.pointsAdded).toBe(300);
+    expect(feverCatch.score).toBe(beforeScore + 300);
+
+    // Invalid/non-positive feverFactor falls back safely to 1
+    const fallbackCatch = sys.catchFood(20, 0, 0);
+    expect(fallbackCatch.pointsAdded).toBe(100);
+  });
 });

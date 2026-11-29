@@ -1,6 +1,6 @@
 export type GameMode = 'mamak' | 'pasar-malam';
 
-export type ItemKind = 'food' | 'bonus' | 'hazard';
+export type ItemKind = 'food' | 'bonus' | 'hazard' | 'powerup-magnet' | 'powerup-heal';
 
 export interface FoodDefinition {
   key: string;
@@ -38,6 +38,8 @@ export interface MamakDebugState {
   bossState?: string;
   muted?: boolean;
   pasarMalamUnlocked?: boolean;
+  magnetActive?: boolean;
+  feverActive?: boolean;
 }
 
 declare global {
@@ -109,6 +111,24 @@ export const PASAR_MALAM_HAZARD: FoodDefinition = {
   kind: 'hazard',
   bonusCombo: 0,
   gravityScale: 1.08,
+};
+
+export const MILO_DINO_DEF: FoodDefinition = {
+  key: 'milo-dino',
+  label: 'Milo Dinosaur',
+  points: 50,
+  kind: 'powerup-magnet',
+  bonusCombo: 0,
+  gravityScale: 0.85,
+};
+
+export const KOPI_O_DEF: FoodDefinition = {
+  key: 'kopi-o',
+  label: 'Kopi O',
+  points: 40,
+  kind: 'powerup-heal',
+  bonusCombo: 0,
+  gravityScale: 0.85,
 };
 
 export function getFoodsForMode(mode: GameMode): readonly FoodDefinition[] {
