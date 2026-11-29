@@ -181,3 +181,16 @@ Chronological record of completed tasks, subagent owners, critic verdicts, and c
   - Added **Slow-Motion Time Booster** (`slow-time.png`, `5.5s` at `0.52×` world speed while keeping player at 100% speed + icy-cyan shimmer) and **Big Dulang Plate Booster** (`big-plate.png`, `7.0s` with `+24px` wider catch hitbox + gleaming oversized tray visual).
   - Fixed `this.physics?.world` null guard during `GameScene` shutdown caught by Critic.
   - Verified live (`0` console errors, `50/50` HTTP `200`, clean Game Over transition, LV. 2 stays on Mamak Stall, both booster sprites verified) and **77/77 Vitest tests** + `tsc --noEmit && vite build` passed.
+
+---
+
+## 2026-11-29 — Dirty Bar, Floor Waste Messes & Cleaning Items (Broom & Mop Bucket)
+- **Builder:** Dirty Bar & Cleaning Items Builder (`self`) + `gemini-3.1-flash-image` (`media-gen`)
+- **Critic:** Dirty Bar & Floor Mess QA Critic (`browser`, fresh context)
+- **Status:** Done (**PASS**)
+- **Summary:**
+  - Built `DirtSystem.ts` (`MAX_DIRT = 100`, `+12` dirt per missed food, full bar triggers Game Over, resets cleanly to `0` on Level Up, and scales Chef cleaner spawn probability dynamically from `0%` when spotless up to `24%` when critically dirty).
+  - Generated & sliced two 16-bit cleaning sprites (`broom.png` `-30` dirt, `mop-bucket.png` `-45` dirt) thrown by the Chef with a bright cyan soap-bubble aura whenever the floor has mess.
+  - Added a Stardew carved-wood **`DIRT`** progress bar below the top-left hearts plaque (olive → brown → orange-red → pulsing red, with `VIP ORDER` shifted cleanly below with zero overlap), progressive floor grime overlay, and 4 pixel-art floor mess variants (food splats, curry/sambal puddles, broken ceramic shards, crumbs + orbiting buzzing flies) that clear proportionally when catching cleaners and wash away completely on Level Up.
+  - Wired `"KEDAI TOO DIRTY!"` Game Over reason into `GameScene.ts` and `GameOverScene.ts`.
+  - Verified live (`0` console errors, `50/50` HTTP `200` including `broom.png` & `mop-bucket.png`, rising DIRT bar & zero overlap with `VIP ORDER`, floor messes, `broom.png` spawn, and `"KEDAI TOO DIRTY!"` Game Over transition) and **83/83 Vitest tests** + `tsc --noEmit && vite build` passed.

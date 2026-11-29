@@ -9,6 +9,7 @@ import {
   getLaunchSpeed,
   getThrowIntervalMs,
 } from '../systems/DifficultySystem';
+import { DirtSystem } from '../systems/DirtSystem';
 import {
   type ChefKey,
   getLevelConfig,
@@ -39,6 +40,7 @@ import { isPortraitDeckVisible, virtualInput } from '../systems/VirtualInput';
 import { WeatherSystem } from '../systems/WeatherSystem';
 import {
   BIG_PLATE_DEF,
+  BROOM_DEF,
   DURIAN_DEF,
   FONT_FAMILY,
   type FoodDefinition,
@@ -48,6 +50,7 @@ import {
   getHazardsForModeAndLevel,
   KOPI_O_DEF,
   MILO_DINO_DEF,
+  MOP_BUCKET_DEF,
   NATIVE_HEIGHT,
   NATIVE_WIDTH,
   PALETTE,
@@ -110,6 +113,7 @@ export class GameScene extends Phaser.Scene {
   private powerUpSystem!: PowerUpSystem;
   private vipOrderSystem!: VipOrderSystem;
   private weatherSystem!: WeatherSystem;
+  private dirtSystem!: DirtSystem;
 
   private bgImage!: Phaser.GameObjects.Image;
   private counterOverlay!: Phaser.GameObjects.Image;
@@ -149,6 +153,7 @@ export class GameScene extends Phaser.Scene {
   private nextBigPlateAtMs = 15000;
   private nextDurianAtMs = 22000;
   private nextOyenAtMs = 24000;
+  private nextCleanerAtMs = 10000;
 
   private oyenSprite: Phaser.GameObjects.Sprite | null = null;
   private oyenDir = 1;
@@ -188,6 +193,11 @@ export class GameScene extends Phaser.Scene {
   private dashBarFill!: Phaser.GameObjects.Graphics;
   private dashButton!: WoodButtonHandle;
   private mobileHintText?: Phaser.GameObjects.Text;
+  private dirtBarContainer!: Phaser.GameObjects.Container;
+  private dirtLabelText!: Phaser.GameObjects.Text;
+  private dirtBarFill!: Phaser.GameObjects.Graphics;
+  private floorGrimeOverlay!: Phaser.GameObjects.Graphics;
+  private floorMesses: Phaser.GameObjects.Container[] = [];
 
   // Boss Warning Banner, Level-Up Banner, Power-Up / Fever Visuals & Unlock Toast
   private bossBannerContainer!: Phaser.GameObjects.Container;
@@ -245,6 +255,7 @@ export class GameScene extends Phaser.Scene {
     this.powerUpSystem = new PowerUpSystem();
     this.vipOrderSystem = new VipOrderSystem();
     this.weatherSystem = new WeatherSystem();
+    this.dirtSystem = new DirtSystem();
     this.elapsedMs = 0;
     this.nextThrowAtMs = 650;
     this.nextTehTarikAtMs = getNextTehTarikDelayMs(true);
@@ -254,6 +265,8 @@ export class GameScene extends Phaser.Scene {
     this.nextBigPlateAtMs = Phaser.Math.Between(14000, 19000);
     this.nextDurianAtMs = Phaser.Math.Between(20000, 26000);
     this.nextOyenAtMs = Phaser.Math.Between(22000, 28000);
+    this.nextCleanerAtMs = Phaser.Math.Between(9000, 13000);
+    this.floorMesses = [];
     this.oyenSprite = null;
     this.oyenDir = 1;
     this.oyenPettedThisVisit = false;
@@ -319,6 +332,9 @@ export class GameScene extends Phaser.Scene {
     const isPasarMalam = this.mode === 'pasar-malam';
     const bgKey = initialStage.bgKey;
     this.bgImage = this.add.image(0, 0, bgKey).setOrigin(0, 0).setDepth(0);
+
+    // Subtle grime tint overlay on the floor that darkens gently as dirt rises (depth 3, beneath messes & player)
+    this.floorGrimeOverlay = this.add.graphics().setDepth(3);
 
     // Twinkling warm golden fairy lights in Pasar Malam night-market mode
     if (isPasarMalam) {
@@ -418,6 +434,7 @@ export class GameScene extends Phaser.Scene {
     this.updateFallingItems(dt, worldTimeScale);
     this.renderRainVisuals(dt);
     this.updatePowerUpVisuals();
+    this.updateDirtDangerPulse();
     this.updateDashBar();
     this.timerText.setText(formatTimeMMSS(this.elapsedMs / 1000));
     this.publishDebugState();
@@ -448,6 +465,29 @@ export class GameScene extends Phaser.Scene {
       })
       .setOrigin(1, 0.5)
       .setDepth(21);
+
+    // Compact Stardew carved-wood DIRT Bar plaque directly beneath hearts/timer plaque (x:6, y:38, w:134, h:18)
+    this.dirtBarContainer = this.add.container(6, 38).setDepth(20);
+    const dirtPanel = createWoodPanel(this, 0, 0, 134, 18, {
+      fillColor: PALETTE.parchment,
+    });
+    this.dirtLabelText = this.add
+      .text(8, 9, 'DIRT', {
+        fontFamily: FONT_FAMILY,
+        fontSize: '5px',
+        color: PALETTE.hex.woodDark,
+      })
+      .setOrigin(0, 0.5);
+
+    const dirtTrough = this.add.graphics();
+    dirtTrough.fillStyle(PALETTE.woodOutline, 1);
+    dirtTrough.fillRect(42, 5, 84, 9);
+    dirtTrough.fillStyle(PALETTE.parchmentShade, 1);
+    dirtTrough.fillRect(43, 6, 82, 7);
+
+    this.dirtBarFill = this.add.graphics();
+    this.dirtBarContainer.add([dirtPanel, this.dirtLabelText, dirtTrough, this.dirtBarFill]);
+    this.updateDirtVisuals();
 
     // Compact carved-wood Sound & Pause buttons just to the left of the Score plaque
     this.soundButton = createWoodButton(this, {
@@ -784,8 +824,8 @@ export class GameScene extends Phaser.Scene {
   }
 
   private setupVipOrderSlip(): void {
-    // Compact Stardew carved-wood & parchment kopitiam order slip below hearts plaque (x:6, y:38, w:132, h:36)
-    this.vipSlipContainer = this.add.container(6, 38).setDepth(20);
+    // Compact Stardew carved-wood & parchment kopitiam order slip neatly below DIRT bar (x:6, y:60, w:132, h:36)
+    this.vipSlipContainer = this.add.container(6, 60).setDepth(20);
     const panel = createWoodPanel(this, 0, 0, 132, 36, {
       fillColor: PALETTE.parchment,
       frameColor: PALETTE.woodMid,
@@ -943,7 +983,7 @@ export class GameScene extends Phaser.Scene {
       PALETTE.hex.goldAccent,
       9,
     );
-    this.spawnBurst(76, 53, PALETTE.goldAccent, 8);
+    this.spawnBurst(76, 78, PALETTE.goldAccent, 8);
     this.spawnBurst(this.player.x, this.player.y - 16, PALETTE.goldAccent, 8);
     this.spawnBurst(this.player.x, this.player.y - 16, 0xfff6d6, 6);
 
@@ -1215,6 +1255,9 @@ export class GameScene extends Phaser.Scene {
 
     this.currentRestaurantName = stage.restaurantName;
     this.activeChefKey = config.chefKey;
+
+    // Sparkling fresh floor reset on every Level Up!
+    this.clearFloorForLevelUp();
 
     // Update & bounce HUD LV + XP plaque
     this.levelBadgeText.setText(`LV.${this.currentLevel}`);
@@ -2003,6 +2046,16 @@ export class GameScene extends Phaser.Scene {
       this.nextDurianAtMs = this.elapsedMs + Phaser.Math.Between(20000, 26000);
     }
 
+    // Periodic cleaning item (Penyapu Broom / Mop & Bucket) every ~9-13s whenever the floor has dirt
+    if (this.elapsedMs >= this.nextCleanerAtMs) {
+      if (this.dirtSystem.dirt > 0) {
+        this.spawnCleaner(this.pickCleanerDef(), elapsedSec);
+        this.nextCleanerAtMs = this.elapsedMs + Phaser.Math.Between(9000, 13000);
+      } else {
+        this.nextCleanerAtMs = this.elapsedMs + 2500;
+      }
+    }
+
     if (this.elapsedMs < this.nextThrowAtMs) {
       return;
     }
@@ -2024,6 +2077,18 @@ export class GameScene extends Phaser.Scene {
 
     const levelConfig = getLevelConfig(this.currentLevel);
     const isBomb = Math.random() < getBombChance(elapsedSec, this.mode);
+
+    // Small extra chance for Chef to toss a cleaner during normal throws when floor dirt >= 30
+    if (
+      !isBomb &&
+      this.dirtSystem.dirt >= 30 &&
+      Math.random() < 0.25 &&
+      this.dirtSystem.shouldSpawnCleaner(Math.random())
+    ) {
+      this.spawnCleaner(this.pickCleanerDef(), elapsedSec);
+      return;
+    }
+
     const foods = getFoodsForModeAndLevel(this.mode, this.currentLevel);
     const hazards = getHazardsForModeAndLevel(this.mode, this.currentLevel);
     const def: FoodDefinition = isBomb
@@ -2173,6 +2238,15 @@ export class GameScene extends Phaser.Scene {
       glow,
     };
     sprite.setData('itemData', itemData);
+  }
+
+  private pickCleanerDef(): FoodDefinition {
+    const mopChance = this.dirtSystem.dirt >= 55 ? 0.6 : 0.35;
+    return Math.random() < mopChance ? MOP_BUCKET_DEF : BROOM_DEF;
+  }
+
+  private spawnCleaner(def: FoodDefinition, elapsedSec: number): void {
+    this.spawnPowerUp(def, elapsedSec, 0x66f0ff);
   }
 
   private spawnDurian(elapsedSec: number): void {
@@ -2411,16 +2485,19 @@ export class GameScene extends Phaser.Scene {
           });
         }
 
-        // Subtle sparkles on falling power-ups & boosters
+        // Subtle sparkles on falling power-ups, boosters & cleaning items
         if (
-          (data.def.kind === 'powerup-magnet' ||
+          (data.def.kind === 'cleaner' ||
+            data.def.kind === 'powerup-magnet' ||
             data.def.kind === 'powerup-heal' ||
             data.def.kind === 'powerup-slow' ||
             data.def.kind === 'powerup-bigplate') &&
-          Math.random() < 0.38
+          Math.random() < (data.def.kind === 'cleaner' ? 0.52 : 0.38)
         ) {
           let tint: number;
-          if (data.def.kind === 'powerup-magnet') {
+          if (data.def.kind === 'cleaner') {
+            tint = Math.random() < 0.5 ? 0x66f0ff : 0xffffff;
+          } else if (data.def.kind === 'powerup-magnet') {
             tint = Math.random() < 0.55 ? PALETTE.goldAccent : 0x8f563b;
           } else if (data.def.kind === 'powerup-slow') {
             tint = Math.random() < 0.55 ? 0x66e0ff : 0xd8f8ff;
@@ -2432,11 +2509,11 @@ export class GameScene extends Phaser.Scene {
           const p = this.add
             .image(item.x + Phaser.Math.Between(-6, 6), item.y - 5, 'px')
             .setTint(tint)
-            .setScale(1.4)
+            .setScale(data.def.kind === 'cleaner' ? 1.6 : 1.4)
             .setDepth(8);
           this.tweens.add({
             targets: p,
-            y: p.y - 10,
+            y: p.y - 11,
             alpha: 0,
             duration: 260,
             onComplete: () => p.destroy(),
@@ -2597,12 +2674,13 @@ export class GameScene extends Phaser.Scene {
         } else if (data.def.kind === 'food' || data.def.kind === 'bonus') {
           this.handleFoodMiss(item, data);
         } else if (
+          data.def.kind === 'cleaner' ||
           data.def.kind === 'powerup-magnet' ||
           data.def.kind === 'powerup-heal' ||
           data.def.kind === 'powerup-slow' ||
           data.def.kind === 'powerup-bigplate'
         ) {
-          // Missing a power-up cleans it up without resetting combo or costing a life
+          // Missing a cleaner or power-up cleans it up without adding dirt, resetting combo, or costing a life
           this.destroyItemWithExtras(item, data);
         } else {
           this.handleBombGroundDetonate(item, data);
@@ -2635,6 +2713,8 @@ export class GameScene extends Phaser.Scene {
         return;
       }
       this.handleBombHit(item, data);
+    } else if (data.def.kind === 'cleaner') {
+      this.handleCleanerCatch(item, data);
     } else if (
       data.def.kind === 'powerup-magnet' ||
       data.def.kind === 'powerup-heal' ||
@@ -2645,6 +2725,74 @@ export class GameScene extends Phaser.Scene {
     } else {
       this.handleFoodCatch(item, data);
     }
+  }
+
+  private handleCleanerCatch(item: Phaser.Physics.Arcade.Sprite, data: FallingItemData): void {
+    const x = Math.round(item.x);
+    const y = Math.round(item.y);
+    const def = data.def;
+    this.destroyItemWithExtras(item, data);
+
+    const prevDirt = this.dirtSystem.dirt;
+    const cleanAmount = def.cleanAmount ?? 30;
+    const cleanRes = this.dirtSystem.cleanDirt(cleanAmount);
+
+    // Remove proportional floor messes (or all when floor hits 0% dirt) with cyan/white soap bubbles
+    if (this.floorMesses.length > 0) {
+      const removeCount =
+        cleanRes.dirt <= 0
+          ? this.floorMesses.length
+          : Math.max(
+              1,
+              Math.round((cleanRes.cleaned / Math.max(1, prevDirt)) * this.floorMesses.length),
+            );
+      this.removeFloorMesses(removeCount);
+    }
+    this.updateDirtVisuals();
+
+    const prevMultiplier = this.scoreSystem.multiplier;
+    const feverFactor = this.powerUpSystem.getScoreFactor();
+    const rainFactor = this.weatherSystem.getScoreFactor();
+    const heroFactor = this.powerUpSystem.isFeverActive()
+      ? this.characterDef.bonusScoreFactor
+      : 1.0;
+    const result = this.scoreSystem.catchFood(
+      def.points,
+      def.bonusCombo,
+      feverFactor * rainFactor * heroFactor,
+    );
+    const tieredUp = result.multiplier > prevMultiplier;
+
+    // Happy squash-and-stretch on customer catch
+    this.tweens.killTweensOf(this.player);
+    this.player.setScale(1, 1);
+    this.tweens.add({
+      targets: this.player,
+      scaleX: 1.24,
+      scaleY: 0.82,
+      duration: 90,
+      yoyo: true,
+      ease: 'Quad.easeOut',
+    });
+
+    audioSystem.playTehTarik();
+    const cleanLabel =
+      def.key === 'mop-bucket'
+        ? `SPARKLE CLEAN! -${cleanAmount}%`
+        : `CLEAN! -${cleanAmount}%`;
+    this.spawnFloatingText(x, y - 14, cleanLabel, '#7DF9FF', 8);
+    this.spawnBurst(x, y, 0x66f0ff, 9);
+    this.spawnBurst(x, y - 4, 0xffffff, 7);
+    this.spawnBurst(x, y - 6, PALETTE.goldAccent, 5);
+
+    if (this.powerUpSystem.checkFeverTrigger(result.combo)) {
+      this.onSambalFeverStart();
+    }
+
+    this.addXp(20, true);
+    this.syncHud(result.combo > 0, tieredUp);
+    this.checkPasarMalamUnlock();
+    this.checkProgressionBadges();
   }
 
   private handlePowerUpCatch(item: Phaser.Physics.Arcade.Sprite, data: FallingItemData): void {
@@ -2993,12 +3141,239 @@ export class GameScene extends Phaser.Scene {
       return;
     }
 
-    // Missing food resets combo ONLY — never costs a life.
+    // Missing food resets combo & adds floor dirt (filling to 100% triggers KEDAI TOO DIRTY!)
     this.scoreSystem.missFood();
     this.powerUpSystem.checkFeverTrigger(0);
     audioSystem.playMiss();
     this.spawnFloatingText(x, GROUND_MISS_Y - 12, 'MISS!', PALETTE.hex.parchmentShade, 7);
+
+    const dirtRes = this.dirtSystem.addMissDirt();
+    this.spawnFloorMess(
+      Phaser.Math.Clamp(x, 26, NATIVE_WIDTH - 26),
+      Phaser.Math.Between(246, 262),
+      dirtRes.dirt >= 40,
+    );
+    this.updateDirtVisuals();
     this.syncHud(false, false);
+
+    if (dirtRes.isFull) {
+      this.spawnFloatingText(NATIVE_WIDTH / 2, 132, 'KEDAI TOO DIRTY!', PALETTE.hex.chiliRed, 11);
+      this.cameras.main.shake(260, 0.014);
+      audioSystem.playBombHit(0.9);
+      this.endRun('dirty');
+    }
+  }
+
+  private updateDirtVisuals(): void {
+    if (!this.dirtBarFill || !this.dirtLabelText) {
+      return;
+    }
+
+    const dirt = this.dirtSystem.dirt;
+    const ratio = Phaser.Math.Clamp(this.dirtSystem.ratio, 0, 1);
+    const fillW = Math.round(82 * ratio);
+    const isDanger = this.dirtSystem.isDanger;
+
+    this.dirtLabelText.setColor(isDanger ? PALETTE.hex.chiliRed : PALETTE.hex.woodDark);
+    this.dirtBarFill.clear();
+
+    if (fillW > 0) {
+      let baseColor: number;
+      let topColor: number;
+      if (dirt < 30) {
+        baseColor = 0x6b8e23;
+        topColor = 0x8fb339;
+      } else if (dirt < 55) {
+        baseColor = 0x8b5a2b;
+        topColor = 0xa8743c;
+      } else if (dirt < 70) {
+        baseColor = 0xe67e22;
+        topColor = 0xf39c12;
+      } else {
+        baseColor = PALETTE.chiliRed;
+        topColor = 0xff5e4d;
+      }
+
+      this.dirtBarFill.fillStyle(baseColor, 1);
+      this.dirtBarFill.fillRect(43, 6, fillW, 7);
+      this.dirtBarFill.fillStyle(topColor, 1);
+      this.dirtBarFill.fillRect(43, 6, fillW, 3);
+    }
+
+    if (this.floorGrimeOverlay) {
+      this.floorGrimeOverlay.clear();
+      if (ratio > 0) {
+        const grimeAlpha = Number((ratio * 0.22).toFixed(3));
+        this.floorGrimeOverlay.fillStyle(0x4a3418, grimeAlpha);
+        this.floorGrimeOverlay.fillRect(0, 196, NATIVE_WIDTH, NATIVE_HEIGHT - 196);
+      }
+    }
+  }
+
+  private updateDirtDangerPulse(): void {
+    if (!this.dirtBarFill || !this.dirtLabelText) {
+      return;
+    }
+    if (this.dirtSystem.isDanger && !this.isEnding) {
+      const pulse = 0.65 + 0.35 * Math.sin(this.elapsedMs * 0.014);
+      this.dirtBarFill.setAlpha(pulse);
+      this.dirtLabelText.setAlpha(0.75 + 0.25 * Math.sin(this.elapsedMs * 0.014));
+    } else {
+      if (this.dirtBarFill.alpha !== 1) {
+        this.dirtBarFill.setAlpha(1);
+      }
+      if (this.dirtLabelText.alpha !== 1) {
+        this.dirtLabelText.setAlpha(1);
+      }
+    }
+  }
+
+  private spawnFloorMess(x: number, y: number, withFly: boolean): void {
+    const container = this.add.container(x, y).setDepth(4);
+    const g = this.add.graphics();
+    const variant = Phaser.Math.Between(0, 3);
+
+    if (variant === 0) {
+      // Spilled curry/sambal puddle + rice crumbs
+      g.fillStyle(PALETTE.woodOutline, 0.7);
+      g.fillEllipse(0, 1, 20, 8);
+      g.fillStyle(0xb84a14, 0.95);
+      g.fillEllipse(0, 0, 18, 7);
+      g.fillStyle(0xd93829, 0.9);
+      g.fillRect(-5, -2, 8, 3);
+      g.fillStyle(0xf4b41b, 0.9);
+      g.fillRect(3, -1, 4, 2);
+      // Scattered white rice crumbs
+      g.fillStyle(0xfff8e7, 1);
+      g.fillRect(-7, -2, 2, 1);
+      g.fillRect(-2, 1, 2, 1);
+      g.fillRect(5, 1, 2, 1);
+      g.fillRect(1, -3, 2, 1);
+    } else if (variant === 1) {
+      // Broken ceramic plate shards
+      g.fillStyle(PALETTE.woodOutline, 0.8);
+      g.fillRect(-9, -3, 7, 5);
+      g.fillRect(-1, -1, 8, 5);
+      g.fillRect(3, -5, 5, 4);
+      g.fillStyle(0xf2efe6, 1);
+      g.fillRect(-8, -2, 5, 3);
+      g.fillRect(0, 0, 6, 3);
+      g.fillRect(4, -4, 3, 2);
+      // Teal kopitiam rim accent
+      g.fillStyle(0x3a9d8f, 1);
+      g.fillRect(-8, -2, 5, 1);
+      g.fillRect(0, 2, 6, 1);
+    } else if (variant === 2) {
+      // Squashed roti/satay scraps
+      g.fillStyle(PALETTE.woodOutline, 0.75);
+      g.fillEllipse(-1, 1, 18, 7);
+      g.fillStyle(0xd9a05b, 1);
+      g.fillEllipse(-1, 0, 16, 5);
+      g.fillStyle(0x8f563b, 1);
+      g.fillRect(-6, -1, 5, 2);
+      g.fillRect(1, 0, 4, 2);
+      // Little wooden satay skewer poking out
+      g.fillStyle(0xe4cca0, 1);
+      g.fillRect(4, -3, 6, 1);
+      g.fillStyle(0x6b3a1c, 1);
+      g.fillRect(2, -4, 3, 3);
+    } else {
+      // Spilled noodle mess (yellow mee + sambal + scallion specks)
+      g.fillStyle(PALETTE.woodOutline, 0.75);
+      g.fillEllipse(0, 1, 19, 8);
+      g.fillStyle(0xf4c430, 1);
+      g.fillRect(-7, -2, 6, 2);
+      g.fillRect(-3, 0, 7, 2);
+      g.fillRect(2, -2, 5, 2);
+      g.fillRect(-5, 2, 8, 1);
+      g.fillStyle(0xd93829, 1);
+      g.fillRect(-2, -1, 4, 2);
+      g.fillStyle(0x4e9f3d, 1);
+      g.fillRect(-6, 0, 2, 1);
+      g.fillRect(4, 1, 2, 1);
+    }
+
+    container.add(g);
+
+    // Tiny buzzing pixel fly orbiting above the mess when dirt >= 40
+    if (withFly) {
+      const fly = this.add.graphics();
+      fly.fillStyle(PALETTE.woodOutline, 1);
+      fly.fillRect(-1, -1, 2, 2);
+      fly.fillStyle(0xd8f8ff, 0.85);
+      fly.fillRect(-2, -2, 1, 1);
+      fly.fillRect(1, -2, 1, 1);
+      fly.setPosition(-4, -9);
+      container.add(fly);
+
+      this.tweens.add({
+        targets: fly,
+        x: 5,
+        duration: Phaser.Math.Between(360, 540),
+        yoyo: true,
+        repeat: -1,
+        ease: 'Sine.easeInOut',
+      });
+      this.tweens.add({
+        targets: fly,
+        y: -14,
+        duration: Phaser.Math.Between(240, 380),
+        yoyo: true,
+        repeat: -1,
+        ease: 'Sine.easeInOut',
+      });
+    }
+
+    container.setScale(0.4);
+    this.tweens.add({
+      targets: container,
+      scaleX: 1,
+      scaleY: 1,
+      duration: 160,
+      ease: 'Back.easeOut',
+    });
+
+    this.floorMesses.push(container);
+  }
+
+  private removeFloorMesses(count: number): void {
+    const toRemove = Math.min(count, this.floorMesses.length);
+    for (let i = 0; i < toRemove; i++) {
+      const mess = this.floorMesses.shift();
+      if (!mess || !mess.active) continue;
+      const mx = mess.x;
+      const my = mess.y;
+      this.spawnBurst(mx, my - 2, 0x66f0ff, 5);
+      this.spawnBurst(mx, my - 4, 0xffffff, 4);
+      this.tweens.killTweensOf(mess);
+      this.tweens.add({
+        targets: mess,
+        scaleX: 0.2,
+        scaleY: 0.2,
+        alpha: 0,
+        duration: 180,
+        ease: 'Quad.easeIn',
+        onComplete: () => mess.destroy(),
+      });
+    }
+  }
+
+  private clearFloorForLevelUp(): void {
+    const hadMess = this.dirtSystem.dirt > 0 || this.floorMesses.length > 0;
+    this.dirtSystem.reset();
+    if (this.floorMesses.length > 0) {
+      this.removeFloorMesses(this.floorMesses.length);
+    }
+    if (hadMess) {
+      // Sparkling cyan-white soap bubble wave across the floor on level up
+      for (let i = 0; i < 6; i++) {
+        const bx = 56 + i * 74;
+        const by = 252 + (i % 2 === 0 ? -4 : 4);
+        this.spawnBurst(bx, by, 0x66f0ff, 5);
+        this.spawnBurst(bx, by - 4, 0xffffff, 4);
+      }
+    }
+    this.updateDirtVisuals();
   }
 
   private handleBombGroundDetonate(
@@ -3181,7 +3556,7 @@ export class GameScene extends Phaser.Scene {
     }
   }
 
-  private endRun(): void {
+  private endRun(reason: 'lives' | 'dirty' = 'lives'): void {
     if (this.isEnding) {
       return;
     }
@@ -3208,6 +3583,7 @@ export class GameScene extends Phaser.Scene {
       pasarMalamUnlocked: storageSystem.isPasarMalamUnlocked(),
       newlyUnlockedPasarMalam,
       levelReached: this.currentLevel,
+      gameOverReason: reason,
     };
 
     this.time.delayedCall(480, () => {
@@ -3404,6 +3780,7 @@ export class GameScene extends Phaser.Scene {
       xp: Math.round(this.totalXp),
       xpRatio: Number(xpProgress.ratio.toFixed(3)),
       restaurantName: this.currentRestaurantName,
+      dirt: this.dirtSystem.dirt,
     });
   }
 }

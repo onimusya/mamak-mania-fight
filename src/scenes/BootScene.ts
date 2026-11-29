@@ -49,6 +49,8 @@ const ITEM_SPRITES = [
   'grenade',
   'rocket',
   'flaming-wok',
+  'broom',
+  'mop-bucket',
   'heart',
 ] as const;
 

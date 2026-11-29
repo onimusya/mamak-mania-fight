@@ -4,6 +4,7 @@ export type ItemKind =
   | 'food'
   | 'bonus'
   | 'hazard'
+  | 'cleaner'
   | 'powerup-magnet'
   | 'powerup-heal'
   | 'powerup-slow'
@@ -23,6 +24,7 @@ export interface FoodDefinition {
   kind: ItemKind;
   bonusCombo: number;
   gravityScale?: number;
+  cleanAmount?: number;
 }
 
 export interface RunSummary {
@@ -35,6 +37,7 @@ export interface RunSummary {
   pasarMalamUnlocked: boolean;
   newlyUnlockedPasarMalam: boolean;
   levelReached?: number;
+  gameOverReason?: 'lives' | 'dirty';
 }
 
 export interface MamakDebugState {
@@ -66,6 +69,7 @@ export interface MamakDebugState {
   xp?: number;
   xpRatio?: number;
   restaurantName?: string;
+  dirt?: number;
 }
 
 declare global {
@@ -200,6 +204,26 @@ export const BIG_PLATE_DEF: FoodDefinition = {
   kind: 'powerup-bigplate',
   bonusCombo: 0,
   gravityScale: 0.85,
+};
+
+export const BROOM_DEF: FoodDefinition = {
+  key: 'broom',
+  label: 'Penyapu Broom',
+  points: 35,
+  kind: 'cleaner',
+  bonusCombo: 0,
+  gravityScale: 0.86,
+  cleanAmount: 30,
+};
+
+export const MOP_BUCKET_DEF: FoodDefinition = {
+  key: 'mop-bucket',
+  label: 'Mop & Bucket',
+  points: 50,
+  kind: 'cleaner',
+  bonusCombo: 0,
+  gravityScale: 0.86,
+  cleanAmount: 45,
 };
 
 export const DURIAN_DEF: FoodDefinition = {

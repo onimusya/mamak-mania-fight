@@ -50,6 +50,7 @@ export class GameOverScene extends Phaser.Scene {
       pasarMalamUnlocked: data?.pasarMalamUnlocked ?? false,
       newlyUnlockedPasarMalam: data?.newlyUnlockedPasarMalam ?? false,
       levelReached: data?.levelReached ?? 1,
+      gameOverReason: data?.gameOverReason ?? 'lives',
     };
     this.transitioning = false;
     this.qualifiesForTop5 = storageSystem.qualifiesForLeaderboard(
@@ -142,14 +143,27 @@ export class GameOverScene extends Phaser.Scene {
       .setOrigin(0.5)
       .setDepth(12);
 
-    // Active Mode label under header
+    // Active Mode label (or funny dirty-floor alert) under header
+    const isDirtyGameOver = this.summary.gameOverReason === 'dirty';
     const modeTitle = this.summary.mode === 'pasar-malam' ? 'PASAR MALAM' : 'MAMAK STALL';
     this.add
-      .text(NATIVE_WIDTH / 2, panelY + ribbonH + 14, modeTitle, {
-        fontFamily: FONT_FAMILY,
-        fontSize: '7px',
-        color: this.summary.mode === 'pasar-malam' ? '#3B3175' : PALETTE.hex.woodMid,
-      })
+      .text(
+        NATIVE_WIDTH / 2,
+        panelY + ribbonH + 14,
+        isDirtyGameOver ? 'KEDAI TOO DIRTY!' : modeTitle,
+        {
+          fontFamily: FONT_FAMILY,
+          fontSize: isDirtyGameOver ? '8px' : '7px',
+          color: isDirtyGameOver
+            ? PALETTE.hex.chiliRed
+            : this.summary.mode === 'pasar-malam'
+              ? '#3B3175'
+              : PALETTE.hex.woodMid,
+          ...(isDirtyGameOver
+            ? { stroke: PALETTE.hex.woodOutline, strokeThickness: 2 }
+            : {}),
+        },
+      )
       .setOrigin(0.5)
       .setDepth(12);
 
