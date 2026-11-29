@@ -17,8 +17,10 @@ import {
   XP_REWARDS,
 } from '../systems/LevelSystem';
 import {
+  canSpawnBigPlate,
   canSpawnKopiO,
   canSpawnMiloDino,
+  canSpawnSlowTime,
   MAGNET_PULL_RADIUS,
   PowerUpSystem,
 } from '../systems/PowerUpSystem';
@@ -36,6 +38,7 @@ import { type VipOrder, VipOrderSystem } from '../systems/VipOrderSystem';
 import { isPortraitDeckVisible, virtualInput } from '../systems/VirtualInput';
 import { WeatherSystem } from '../systems/WeatherSystem';
 import {
+  BIG_PLATE_DEF,
   DURIAN_DEF,
   FONT_FAMILY,
   type FoodDefinition,
@@ -50,6 +53,7 @@ import {
   PALETTE,
   type RunSummary,
   setDebugState,
+  SLOW_TIME_DEF,
 } from '../types/game';
 import {
   createWoodButton,
@@ -141,6 +145,8 @@ export class GameScene extends Phaser.Scene {
   private nextTehTarikAtMs = 10000;
   private nextMiloDinoAtMs = 17000;
   private nextKopiOAtMs = 14000;
+  private nextSlowTimeAtMs = 20000;
+  private nextBigPlateAtMs = 15000;
   private nextDurianAtMs = 22000;
   private nextOyenAtMs = 24000;
 
@@ -196,6 +202,12 @@ export class GameScene extends Phaser.Scene {
   private magnetRingGraphics!: Phaser.GameObjects.Graphics;
   private magnetHudContainer!: Phaser.GameObjects.Container;
   private magnetHudText!: Phaser.GameObjects.Text;
+  private slowTimeBorderGraphics!: Phaser.GameObjects.Graphics;
+  private slowTimeHudContainer!: Phaser.GameObjects.Container;
+  private slowTimeHudText!: Phaser.GameObjects.Text;
+  private bigPlateGraphics!: Phaser.GameObjects.Graphics;
+  private bigPlateHudContainer!: Phaser.GameObjects.Container;
+  private bigPlateHudText!: Phaser.GameObjects.Text;
   private feverBorderGraphics!: Phaser.GameObjects.Graphics;
   private feverBannerContainer!: Phaser.GameObjects.Container;
   private feverBannerText!: Phaser.GameObjects.Text;
@@ -238,6 +250,8 @@ export class GameScene extends Phaser.Scene {
     this.nextTehTarikAtMs = getNextTehTarikDelayMs(true);
     this.nextMiloDinoAtMs = Phaser.Math.Between(16000, 20000);
     this.nextKopiOAtMs = Phaser.Math.Between(13000, 17000);
+    this.nextSlowTimeAtMs = Phaser.Math.Between(18000, 24000);
+    this.nextBigPlateAtMs = Phaser.Math.Between(14000, 19000);
     this.nextDurianAtMs = Phaser.Math.Between(20000, 26000);
     this.nextOyenAtMs = Phaser.Math.Between(22000, 28000);
     this.oyenSprite = null;
@@ -281,7 +295,10 @@ export class GameScene extends Phaser.Scene {
     this.badgeToastShowing = false;
 
     // Ensure physics & tweens are active if coming from a paused restart
-    this.physics.world.resume();
+    if (this.physics?.world) {
+      this.physics.world.timeScale = 1;
+      this.physics.world.resume();
+    }
     this.tweens.resumeAll();
 
     // Start upbeat 16-bit BGM & opening Malaysian voice callout
@@ -290,6 +307,9 @@ export class GameScene extends Phaser.Scene {
     audioSystem.playVoiceOrder();
 
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
+      if (this.physics?.world) {
+        this.physics.world.timeScale = 1;
+      }
       audioSystem.setBossTempo(false);
       audioSystem.setPaused(false);
       audioSystem.stopBgm();
@@ -321,10 +341,7 @@ export class GameScene extends Phaser.Scene {
     this.player.play(`${this.characterId}-idle`);
     const playerBody = this.player.body as Phaser.Physics.Arcade.Body;
     playerBody.setAllowGravity(false);
-    const trayWidth = 34 + this.characterDef.trayWidthBonus;
-    const trayOffsetX = Math.round((48 - trayWidth) / 2);
-    playerBody.setSize(trayWidth, 26);
-    playerBody.setOffset(trayOffsetX, 10);
+    this.syncPlayerTrayHitbox();
 
     // Falling items physics group
     this.itemsGroup = this.physics.add.group({
@@ -367,6 +384,7 @@ export class GameScene extends Phaser.Scene {
     }
 
     const dt = Math.min(delta, 50);
+    let worldTimeScale = 1;
 
     if (!this.isEnding) {
       this.elapsedMs += dt;
@@ -375,18 +393,29 @@ export class GameScene extends Phaser.Scene {
       if (powerUpTick.feverEnded) {
         this.onSambalFeverEnd();
       }
+      if (powerUpTick.bigPlateEnded) {
+        this.syncPlayerTrayHitbox();
+      }
+      worldTimeScale = this.powerUpSystem.getWorldTimeScale();
+      if (this.physics?.world) {
+        this.physics.world.timeScale = 1 / worldTimeScale;
+      }
+      const worldDt = dt * worldTimeScale;
+
       this.updateVipOrder(dt);
       this.updateWeather(dt);
       this.checkLevelUp();
       this.checkPasarMalamUnlock();
-      this.updateBossEvent(dt);
-      this.updateChef(dt);
+      this.updateBossEvent(worldDt);
+      this.updateChef(worldDt);
       this.updatePlayer(dt);
       this.updateOyen(dt);
-      this.updateSpawning();
+      this.updateSpawning(dt, worldTimeScale);
+    } else if (this.physics?.world) {
+      this.physics.world.timeScale = 1;
     }
 
-    this.updateFallingItems(dt);
+    this.updateFallingItems(dt, worldTimeScale);
     this.renderRainVisuals(dt);
     this.updatePowerUpVisuals();
     this.updateDashBar();
@@ -937,10 +966,6 @@ export class GameScene extends Phaser.Scene {
       this.spawnFloatingText(NATIVE_WIDTH / 2, 108, 'HUJAN LEBAT! +50%', '#C7EAFF', 8);
     }
     if (tick.isRaining && !this.isEnding) {
-      const magnetVisible = this.powerUpSystem.isMagnetActive();
-      const targetX = 212;
-      const targetY = magnetVisible ? 40 : 20;
-      this.rainHudContainer.setPosition(targetX, targetY);
       this.rainHudContainer.setVisible(true);
       const secs = Math.ceil(this.weatherSystem.getRemainingSeconds());
       this.rainHudText.setText(`HUJAN! +50% ${secs}s`);
@@ -1181,9 +1206,13 @@ export class GameScene extends Phaser.Scene {
       return;
     }
 
+    const prevConfig = getLevelConfig(this.currentLevel, this.mode);
     this.currentLevel = progress.level;
     const config = getLevelConfig(this.currentLevel, this.mode);
     const stage = config.restaurant;
+    const isNewRestaurant =
+      stage.bgKey !== prevConfig.restaurant.bgKey || config.chefKey !== prevConfig.chefKey;
+
     this.currentRestaurantName = stage.restaurantName;
     this.activeChefKey = config.chefKey;
 
@@ -1202,64 +1231,72 @@ export class GameScene extends Phaser.Scene {
       ease: 'Back.easeOut',
     });
 
-    // Smooth restaurant background & counter transition when entering a new venue
-    if (this.bgImage.texture.key !== stage.bgKey) {
-      const prevBgKey = this.bgImage.texture.key;
-      const crossfadeOverlay = this.add.image(0, 0, prevBgKey).setOrigin(0, 0).setDepth(1);
-      this.bgImage.setTexture(stage.bgKey);
-      this.counterOverlay
-        .setTexture(stage.bgKey)
-        .setCrop(0, stage.counterCropY, NATIVE_WIDTH, stage.counterCropH);
+    if (isNewRestaurant) {
+      // Smooth restaurant background & counter transition when entering a new venue (LV. 6, 11, 16)
+      if (this.bgImage.texture.key !== stage.bgKey) {
+        const prevBgKey = this.bgImage.texture.key;
+        const crossfadeOverlay = this.add.image(0, 0, prevBgKey).setOrigin(0, 0).setDepth(1);
+        this.bgImage.setTexture(stage.bgKey);
+        this.counterOverlay
+          .setTexture(stage.bgKey)
+          .setCrop(0, stage.counterCropY, NATIVE_WIDTH, stage.counterCropH);
 
-      // Hide Pasar Malam fairy lights once transitioning to a new indoor/street restaurant
-      if (stage.bgKey !== 'bg-pasar-malam' && this.pasarFairyLights.length > 0) {
-        for (const light of this.pasarFairyLights) {
-          if (light.active) {
-            this.tweens.killTweensOf(light);
-            light.setVisible(false);
+        // Hide Pasar Malam fairy lights once transitioning to a new indoor/street restaurant
+        if (stage.bgKey !== 'bg-pasar-malam' && this.pasarFairyLights.length > 0) {
+          for (const light of this.pasarFairyLights) {
+            if (light.active) {
+              this.tweens.killTweensOf(light);
+              light.setVisible(false);
+            }
           }
         }
+
+        this.cameras.main.flash(180, 255, 232, 160, false);
+        this.tweens.add({
+          targets: crossfadeOverlay,
+          alpha: 0,
+          duration: 420,
+          ease: 'Quad.easeOut',
+          onComplete: () => crossfadeOverlay.destroy(),
+        });
       }
 
-      this.cameras.main.flash(180, 255, 232, 160, false);
+      // Reposition Chef behind the new restaurant's counter & wok-smoke swap
+      this.chefY = stage.chefY;
+      this.throwOriginY = stage.throwOriginY;
+      this.chef.setY(this.chefY);
+
+      this.spawnChefSwapSmoke();
+      this.chef.setTexture(this.activeChefKey, 0);
+      this.chef.play(
+        this.bossVisualActive ? `${this.activeChefKey}-angry` : `${this.activeChefKey}-walk`,
+      );
+      this.tweens.killTweensOf(this.chef);
+      this.chef.setScale(1.15);
       this.tweens.add({
-        targets: crossfadeOverlay,
-        alpha: 0,
-        duration: 420,
-        ease: 'Quad.easeOut',
-        onComplete: () => crossfadeOverlay.destroy(),
+        targets: this.chef,
+        scaleX: 1.36,
+        scaleY: 1.36,
+        duration: 150,
+        yoyo: true,
+        ease: 'Back.easeOut',
       });
     }
 
-    // Reposition Chef behind the new restaurant's counter
-    this.chefY = stage.chefY;
-    this.throwOriginY = stage.throwOriginY;
-    this.chef.setY(this.chefY);
-
-    // Dramatic white & golden wok smoke swap behind the stall counter
-    this.spawnChefSwapSmoke();
-    this.chef.setTexture(this.activeChefKey, 0);
-    this.chef.play(this.bossVisualActive ? `${this.activeChefKey}-angry` : `${this.activeChefKey}-walk`);
-    this.tweens.killTweensOf(this.chef);
-    this.chef.setScale(1.15);
-    this.tweens.add({
-      targets: this.chef,
-      scaleX: 1.36,
-      scaleY: 1.36,
-      duration: 150,
-      yoyo: true,
-      ease: 'Back.easeOut',
-    });
-
     audioSystem.playUnlock();
 
-    // Celebratory carved-wood Level-Up Banner (2.6s) with new restaurant & hazard callout
+    // Celebratory carved-wood Level-Up Banner (2.6s): full venue reveal every 5 levels, crisp speed-up otherwise
     const bannerY = this.bossVisualActive || this.powerUpSystem.isFeverActive() ? 88 : 54;
-    this.levelUpTitleText.setText(`LEVEL ${this.currentLevel}! ${stage.shortName}`);
-    const subLine = stage.newHazardLabel
-      ? `${config.chefName} + ${stage.newHazardLabel}!`
-      : `${config.chefName} + WOK HEI CHAOS!`;
-    this.levelUpSubText.setText(subLine);
+    if (isNewRestaurant) {
+      this.levelUpTitleText.setText(`LEVEL ${this.currentLevel}! ${stage.shortName}`);
+      const subLine = stage.newHazardLabel
+        ? `${config.chefName} + ${stage.newHazardLabel}!`
+        : `${config.chefName} + WOK HEI CHAOS!`;
+      this.levelUpSubText.setText(subLine);
+    } else {
+      this.levelUpTitleText.setText(`LEVEL ${this.currentLevel}!`);
+      this.levelUpSubText.setText('+ SPEED UP!');
+    }
 
     this.tweens.killTweensOf(this.levelUpBannerContainer);
     this.levelUpBannerContainer.setVisible(true);
@@ -1329,12 +1366,18 @@ export class GameScene extends Phaser.Scene {
     // Pulsing golden-chocolate magnetic ring around the customer
     this.magnetRingGraphics = this.add.graphics().setDepth(9);
 
+    // Oversized silver-gold Giant Dulang Tray graphic rendered at the player's hands when Big Plate is active
+    this.bigPlateGraphics = this.add.graphics().setDepth(11);
+
+    // Subtle icy-cyan screen edge shimmer during Slow-Motion Time
+    this.slowTimeBorderGraphics = this.add.graphics().setDepth(18);
+
     // Warm golden-chili border glow during Sambal Fever
     this.feverBorderGraphics = this.add.graphics().setDepth(19);
 
     // Compact carved-wood Magnet status pill in the top-center HUD gap
     this.magnetHudContainer = this.add.container(212, 20).setDepth(24);
-    const magnetPanel = createWoodPanel(this, -56, -10, 112, 20, {
+    const magnetPanel = createWoodPanel(this, -56, -9, 112, 18, {
       fillColor: PALETTE.woodDark,
       frameColor: PALETTE.goldAccent,
       highlightColor: 0xffe066,
@@ -1351,6 +1394,46 @@ export class GameScene extends Phaser.Scene {
       .setOrigin(0.5);
     this.magnetHudContainer.add([magnetPanel, this.magnetHudText]);
     this.magnetHudContainer.setVisible(false);
+
+    // Compact icy-cyan Slow-Mo status pill
+    this.slowTimeHudContainer = this.add.container(212, 20).setDepth(24);
+    const slowPanel = createWoodPanel(this, -56, -9, 112, 18, {
+      fillColor: 0x16384f,
+      frameColor: 0x66e0ff,
+      highlightColor: 0xb8f3ff,
+      shadowColor: PALETTE.woodOutline,
+    });
+    this.slowTimeHudText = this.add
+      .text(0, 0, 'SLOW-MO 5.5s', {
+        fontFamily: FONT_FAMILY,
+        fontSize: '6px',
+        color: '#B8F3FF',
+        stroke: PALETTE.hex.woodOutline,
+        strokeThickness: 2,
+      })
+      .setOrigin(0.5);
+    this.slowTimeHudContainer.add([slowPanel, this.slowTimeHudText]);
+    this.slowTimeHudContainer.setVisible(false);
+
+    // Compact gleaming gold-silver Big Plate status pill
+    this.bigPlateHudContainer = this.add.container(212, 20).setDepth(24);
+    const bigPlatePanel = createWoodPanel(this, -56, -9, 112, 18, {
+      fillColor: 0x4a3418,
+      frameColor: 0xffe066,
+      highlightColor: 0xfff8dc,
+      shadowColor: PALETTE.woodOutline,
+    });
+    this.bigPlateHudText = this.add
+      .text(0, 0, 'BIG PLATE 7.0s', {
+        fontFamily: FONT_FAMILY,
+        fontSize: '6px',
+        color: '#FFF3B0',
+        stroke: PALETTE.hex.woodOutline,
+        strokeThickness: 2,
+      })
+      .setOrigin(0.5);
+    this.bigPlateHudContainer.add([bigPlatePanel, this.bigPlateHudText]);
+    this.bigPlateHudContainer.setVisible(false);
 
     // Carved-wood Sambal Fever banner (dynamically shifts below Boss banner if both are active)
     this.feverBannerContainer = this.add.container(NATIVE_WIDTH / 2, 52).setDepth(33);
@@ -1839,10 +1922,27 @@ export class GameScene extends Phaser.Scene {
     });
   }
 
-  private updateSpawning(): void {
+  private syncPlayerTrayHitbox(): void {
+    const playerBody = this.player?.body as Phaser.Physics.Arcade.Body | undefined;
+    if (!playerBody) {
+      return;
+    }
+    const trayWidth =
+      34 + this.characterDef.trayWidthBonus + this.powerUpSystem.getBigPlateWidthBonus();
+    const trayOffsetX = Math.round((48 - trayWidth) / 2);
+    playerBody.setSize(trayWidth, 26);
+    playerBody.setOffset(trayOffsetX, 10);
+  }
+
+  private updateSpawning(dt: number, worldTimeScale: number): void {
     // Suppress normal random throws while Boss telegraph/barrage is active
     if (this.bossSystem.isActive) {
       return;
+    }
+
+    // Slow down throw cadence proportionally while Slow-Motion Time is active
+    if (worldTimeScale < 1) {
+      this.nextThrowAtMs += dt * (1 - worldTimeScale);
     }
 
     const elapsedSec = this.elapsedMs / 1000;
@@ -1864,6 +1964,26 @@ export class GameScene extends Phaser.Scene {
         this.nextMiloDinoAtMs = this.elapsedMs + Phaser.Math.Between(16000, 20000);
       } else {
         this.nextMiloDinoAtMs = this.elapsedMs + 2500;
+      }
+    }
+
+    // Periodic Slow-Motion Time stopwatch booster (~18-24s) with icy-cyan aura
+    if (this.elapsedMs >= this.nextSlowTimeAtMs) {
+      if (canSpawnSlowTime(this.powerUpSystem.isSlowTimeActive())) {
+        this.spawnPowerUp(SLOW_TIME_DEF, elapsedSec, 0x66e0ff);
+        this.nextSlowTimeAtMs = this.elapsedMs + Phaser.Math.Between(19000, 25000);
+      } else {
+        this.nextSlowTimeAtMs = this.elapsedMs + 2500;
+      }
+    }
+
+    // Periodic Bigger Plate dulang booster (~17-23s) with bright gold-silver aura
+    if (this.elapsedMs >= this.nextBigPlateAtMs) {
+      if (canSpawnBigPlate(this.powerUpSystem.isBigPlateActive())) {
+        this.spawnPowerUp(BIG_PLATE_DEF, elapsedSec, 0xffe066);
+        this.nextBigPlateAtMs = this.elapsedMs + Phaser.Math.Between(17000, 23000);
+      } else {
+        this.nextBigPlateAtMs = this.elapsedMs + 2500;
       }
     }
 
@@ -2145,8 +2265,9 @@ export class GameScene extends Phaser.Scene {
     sprite.setData('itemData', itemData);
   }
 
-  private updateFallingItems(dt: number): void {
+  private updateFallingItems(dt: number, worldTimeScale: number): void {
     const dtSec = dt / 1000;
+    const worldDtSec = (dt * worldTimeScale) / 1000;
     const children = this.itemsGroup.getChildren() as Phaser.Physics.Arcade.Sprite[];
     const magnetActive = !this.isEnding && this.powerUpSystem.isMagnetActive();
     const trayX = this.player.x;
@@ -2157,7 +2278,7 @@ export class GameScene extends Phaser.Scene {
       const data = item.getData('itemData') as FallingItemData | undefined;
       if (!data) continue;
 
-      data.ageSec += dtSec;
+      data.ageSec += worldDtSec;
 
       // Milo Dinosaur Magnet: smoothly pull nearby 'food' and 'bonus' items (NEVER 'hazard'!)
       let magnetPulled = false;
@@ -2225,7 +2346,7 @@ export class GameScene extends Phaser.Scene {
         ) {
           const body = item.body as Phaser.Physics.Arcade.Body | null;
           if (body) {
-            body.velocity.x = Phaser.Math.Clamp(body.velocity.x + windAccel * dtSec, -175, 175);
+            body.velocity.x = Phaser.Math.Clamp(body.velocity.x + windAccel * worldDtSec, -175, 175);
             if (item.x < 22 && body.velocity.x < 0) {
               body.velocity.x = -body.velocity.x * 0.6;
             } else if (item.x > NATIVE_WIDTH - 22 && body.velocity.x > 0) {
@@ -2240,7 +2361,7 @@ export class GameScene extends Phaser.Scene {
             item.angle = Phaser.Math.RadToDeg(Math.atan2(body.velocity.y, body.velocity.x)) + 45;
           }
         } else {
-          item.angle += data.spinSpeed * dtSec;
+          item.angle += data.spinSpeed * worldDtSec;
         }
         if (data.glow && data.glow.active) {
           data.glow.setPosition(Math.round(item.x), Math.round(item.y));
@@ -2290,19 +2411,24 @@ export class GameScene extends Phaser.Scene {
           });
         }
 
-        // Subtle warm sparkles on falling power-ups
+        // Subtle sparkles on falling power-ups & boosters
         if (
-          (data.def.kind === 'powerup-magnet' || data.def.kind === 'powerup-heal') &&
-          Math.random() < 0.36
+          (data.def.kind === 'powerup-magnet' ||
+            data.def.kind === 'powerup-heal' ||
+            data.def.kind === 'powerup-slow' ||
+            data.def.kind === 'powerup-bigplate') &&
+          Math.random() < 0.38
         ) {
-          const tint =
-            data.def.kind === 'powerup-magnet'
-              ? Math.random() < 0.55
-                ? PALETTE.goldAccent
-                : 0x8f563b
-              : Math.random() < 0.55
-                ? 0xfff6d6
-                : PALETTE.chiliRed;
+          let tint: number;
+          if (data.def.kind === 'powerup-magnet') {
+            tint = Math.random() < 0.55 ? PALETTE.goldAccent : 0x8f563b;
+          } else if (data.def.kind === 'powerup-slow') {
+            tint = Math.random() < 0.55 ? 0x66e0ff : 0xd8f8ff;
+          } else if (data.def.kind === 'powerup-bigplate') {
+            tint = Math.random() < 0.55 ? 0xffe066 : 0xe8eef5;
+          } else {
+            tint = Math.random() < 0.55 ? 0xfff6d6 : PALETTE.chiliRed;
+          }
           const p = this.add
             .image(item.x + Phaser.Math.Between(-6, 6), item.y - 5, 'px')
             .setTint(tint)
@@ -2470,7 +2596,12 @@ export class GameScene extends Phaser.Scene {
           this.destroyItemWithExtras(item, data);
         } else if (data.def.kind === 'food' || data.def.kind === 'bonus') {
           this.handleFoodMiss(item, data);
-        } else if (data.def.kind === 'powerup-magnet' || data.def.kind === 'powerup-heal') {
+        } else if (
+          data.def.kind === 'powerup-magnet' ||
+          data.def.kind === 'powerup-heal' ||
+          data.def.kind === 'powerup-slow' ||
+          data.def.kind === 'powerup-bigplate'
+        ) {
           // Missing a power-up cleans it up without resetting combo or costing a life
           this.destroyItemWithExtras(item, data);
         } else {
@@ -2504,7 +2635,12 @@ export class GameScene extends Phaser.Scene {
         return;
       }
       this.handleBombHit(item, data);
-    } else if (data.def.kind === 'powerup-magnet' || data.def.kind === 'powerup-heal') {
+    } else if (
+      data.def.kind === 'powerup-magnet' ||
+      data.def.kind === 'powerup-heal' ||
+      data.def.kind === 'powerup-slow' ||
+      data.def.kind === 'powerup-bigplate'
+    ) {
       this.handlePowerUpCatch(item, data);
     } else {
       this.handleFoodCatch(item, data);
@@ -2548,6 +2684,19 @@ export class GameScene extends Phaser.Scene {
       this.spawnFloatingText(x, y - 14, 'MILO MAGNET! 5S', PALETTE.hex.goldAccent, 9);
       this.spawnBurst(x, y, PALETTE.goldAccent, 8);
       this.spawnBurst(x, y - 4, PALETTE.woodMid, 6);
+    } else if (def.kind === 'powerup-slow') {
+      this.powerUpSystem.activateSlowTime();
+      audioSystem.playTehTarik();
+      this.spawnFloatingText(x, y - 14, 'SLOW-MO TIME!', '#9CEBFF', 9);
+      this.spawnBurst(x, y, 0x66e0ff, 9);
+      this.spawnBurst(x, y - 4, 0xd8f8ff, 7);
+    } else if (def.kind === 'powerup-bigplate') {
+      this.powerUpSystem.activateBigPlate();
+      this.syncPlayerTrayHitbox();
+      audioSystem.playUnlock();
+      this.spawnFloatingText(x, y - 14, 'BIG PLATE!', '#FFE066', 9);
+      this.spawnBurst(x, y, 0xffe066, 9);
+      this.spawnBurst(x, y - 4, 0xe8eef5, 7);
     } else {
       const healRes = this.scoreSystem.healLife();
       audioSystem.playUnlock();
@@ -2720,7 +2869,8 @@ export class GameScene extends Phaser.Scene {
   private updatePowerUpVisuals(): void {
     // 1. Milo Dinosaur Magnet ring & HUD badge
     this.magnetRingGraphics.clear();
-    if (!this.isEnding && this.powerUpSystem.isMagnetActive()) {
+    const magnetActive = !this.isEnding && this.powerUpSystem.isMagnetActive();
+    if (magnetActive) {
       const secs = this.powerUpSystem.getMagnetSecondsLeft();
       const pulse = 0.5 + 0.5 * Math.sin(this.elapsedMs * 0.015);
       const cx = Math.round(this.player.x);
@@ -2737,7 +2887,81 @@ export class GameScene extends Phaser.Scene {
       this.magnetHudContainer.setVisible(false);
     }
 
-    // 2. Sambal Fever pulsing golden-chili border glow & non-overlapping banner Y
+    // 2. Slow-Motion Time icy-cyan screen edge shimmer & HUD badge
+    this.slowTimeBorderGraphics.clear();
+    const slowTimeActive = !this.isEnding && this.powerUpSystem.isSlowTimeActive();
+    if (slowTimeActive) {
+      const secs = this.powerUpSystem.getSlowTimeSecondsLeft();
+      const pulse = 0.5 + 0.5 * Math.sin(this.elapsedMs * 0.011);
+      const outerAlpha = 0.2 + pulse * 0.16;
+      const innerAlpha = 0.1 + pulse * 0.1;
+
+      this.slowTimeBorderGraphics.lineStyle(5, 0x66e0ff, outerAlpha);
+      this.slowTimeBorderGraphics.strokeRect(2, 2, NATIVE_WIDTH - 4, NATIVE_HEIGHT - 4);
+      this.slowTimeBorderGraphics.lineStyle(2, 0xd8f8ff, innerAlpha);
+      this.slowTimeBorderGraphics.strokeRect(6, 6, NATIVE_WIDTH - 12, NATIVE_HEIGHT - 12);
+
+      this.slowTimeHudContainer.setVisible(true);
+      this.slowTimeHudText.setText(`SLOW-MO ${secs.toFixed(1)}s`);
+    } else {
+      this.slowTimeHudContainer.setVisible(false);
+    }
+
+    // 3. Bigger Plate gleaming oversized silver-gold Giant Dulang Tray & HUD badge
+    this.bigPlateGraphics.clear();
+    const bigPlateActive = !this.isEnding && this.powerUpSystem.isBigPlateActive();
+    if (bigPlateActive) {
+      const secs = this.powerUpSystem.getBigPlateSecondsLeft();
+      const pulse = 0.5 + 0.5 * Math.sin(this.elapsedMs * 0.016);
+      const trayW =
+        34 + this.characterDef.trayWidthBonus + this.powerUpSystem.getBigPlateWidthBonus() + 4;
+      const halfW = Math.round(trayW / 2);
+      const px = Math.round(this.player.x);
+      const py = Math.round(this.player.y + 2);
+
+      // Soft golden shimmer halo behind giant dulang
+      this.bigPlateGraphics.fillStyle(0xffe066, 0.2 + pulse * 0.14);
+      this.bigPlateGraphics.fillRect(px - halfW - 2, py - 5, trayW + 4, 11);
+
+      // Dark wood/metal pixel outline
+      this.bigPlateGraphics.fillStyle(PALETTE.woodOutline, 1);
+      this.bigPlateGraphics.fillRect(px - halfW - 1, py - 4, trayW + 2, 9);
+
+      // Gleaming silver-pewter tray body
+      this.bigPlateGraphics.fillStyle(0xd8e2ec, 1);
+      this.bigPlateGraphics.fillRect(px - halfW, py - 3, trayW, 7);
+
+      // Golden engraved dulang rim & bottom bevel
+      this.bigPlateGraphics.fillStyle(0xffe066, 1);
+      this.bigPlateGraphics.fillRect(px - halfW, py - 3, trayW, 2);
+      this.bigPlateGraphics.fillStyle(0x9aa8b8, 1);
+      this.bigPlateGraphics.fillRect(px - halfW + 1, py + 2, trayW - 2, 2);
+
+      // Moving white-gold specular glint across the dulang
+      const glintSpan = Math.max(8, trayW - 14);
+      const glintX =
+        px - halfW + 4 + Math.round(((Math.sin(this.elapsedMs * 0.008) + 1) * 0.5) * glintSpan);
+      this.bigPlateGraphics.fillStyle(0xffffff, 0.85);
+      this.bigPlateGraphics.fillRect(glintX, py - 2, 6, 3);
+
+      this.bigPlateHudContainer.setVisible(true);
+      this.bigPlateHudText.setText(`BIG PLATE ${secs.toFixed(1)}s`);
+    } else {
+      this.bigPlateHudContainer.setVisible(false);
+    }
+
+    // Stack all active top-center status pills cleanly so they NEVER overlap
+    const activePills: Phaser.GameObjects.Container[] = [];
+    if (magnetActive) activePills.push(this.magnetHudContainer);
+    if (slowTimeActive) activePills.push(this.slowTimeHudContainer);
+    if (bigPlateActive) activePills.push(this.bigPlateHudContainer);
+    if (!this.isEnding && this.weatherSystem.isRaining()) activePills.push(this.rainHudContainer);
+
+    activePills.forEach((pill, idx) => {
+      pill.setPosition(212, 20 + idx * 20);
+    });
+
+    // 4. Sambal Fever pulsing golden-chili border glow & non-overlapping banner Y
     this.feverBorderGraphics.clear();
     if (!this.isEnding && this.powerUpSystem.isFeverActive()) {
       const pulse = 0.5 + 0.5 * Math.sin(this.elapsedMs * 0.014);
@@ -3169,6 +3393,8 @@ export class GameScene extends Phaser.Scene {
       pasarMalamUnlocked: storageSystem.isPasarMalamUnlocked(),
       magnetActive: this.powerUpSystem.isMagnetActive(),
       feverActive: this.powerUpSystem.isFeverActive(),
+      slowTimeActive: this.powerUpSystem.isSlowTimeActive(),
+      bigPlateActive: this.powerUpSystem.isBigPlateActive(),
       selectedCharacter: this.characterId,
       raining: this.weatherSystem.isRaining(),
       vipOrderActive: this.vipOrderSystem.getActiveOrder() !== null,

@@ -40,6 +40,8 @@ const ITEM_SPRITES = [
   'mercun',
   'milo-dino',
   'kopi-o',
+  'slow-time',
+  'big-plate',
   'durian',
   'kuih-lapis',
   'roti-tissue',

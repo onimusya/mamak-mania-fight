@@ -169,3 +169,15 @@ Chronological record of completed tasks, subagent owners, critic verdicts, and c
   - Generated & wired 3 new Malaysian restaurant backgrounds with per-restaurant counter occlusion transitions: **Nyonya Kopitiam** (`bg-kopitiam-lv2.png`), **Jalan Alor Hawker** (`bg-hawker-lv3.png`), and **Wok Hei Rooftop** (`bg-wokhei-lv4.png`).
   - Generated & wired 3 new level-unlocked damaging hazards: **Chili Grenade** (`grenade.png` @ LV. 2+), fast diagonal **Firework Rocket** (`rocket.png` @ LV. 3+), and spinning **Flaming Wok** (`flaming-wok.png` @ LV. 4+).
   - Verified live (`0` console errors, `0` failed requests, LV. 1 XP bar fill, LV. 2 Nyonya Kopitiam transition with Makcik Leha occluded behind counter & Chili Grenade spawns) and **75/75 Vitest tests** + `tsc --noEmit && vite build` passed.
+
+---
+
+## 2026-11-29 — 5-Level Restaurant Cadence & Slow-Mo / Big Plate Boosters
+- **Builder:** 5-Level Restaurant & Boosters Builder (`self`) + `gemini-3.1-flash-image` (`media-gen`)
+- **Critic:** 5-Level & Boosters QA Critic (`browser`, fresh context)
+- **Status:** Done (**PASS** after fixing `SHUTDOWN` `physics.world` null guard)
+- **Summary:**
+  - Updated `LevelSystem.ts` and `types/game.ts` so restaurants, Chefs, new dishes, and new hazards change **every 5 levels** (`LV. 1–5` Mamak/Pasar Malam, `LV. 6–10` Nyonya Kopitiam, `LV. 11–15` Jalan Alor Hawker, `LV. 16+` Wok Hei Rooftop) with smooth per-level XP curve (`220 + (level - 1) * 60`).
+  - Added **Slow-Motion Time Booster** (`slow-time.png`, `5.5s` at `0.52×` world speed while keeping player at 100% speed + icy-cyan shimmer) and **Big Dulang Plate Booster** (`big-plate.png`, `7.0s` with `+24px` wider catch hitbox + gleaming oversized tray visual).
+  - Fixed `this.physics?.world` null guard during `GameScene` shutdown caught by Critic.
+  - Verified live (`0` console errors, `50/50` HTTP `200`, clean Game Over transition, LV. 2 stays on Mamak Stall, both booster sprites verified) and **77/77 Vitest tests** + `tsc --noEmit && vite build` passed.

@@ -410,4 +410,11 @@ if (Test-Path "$root\assets\sprites\new-hazards-sheet-raw.png") {
     Copy-Item "$root\public\assets\sprites\new-hazards-sheet.png" "$root\assets\sprites\new-hazards-sheet.png" -Force
 }
 
+if (Test-Path "$root\assets\sprites\new-boosters-sheet-raw.png") {
+    Write-Host "Processing new-boosters-sheet (2x1 grid @ 28x28, border flood-fill)..."
+    $newBoosterNames = @("slow-time", "big-plate")
+    [SpriteProcessor]::ProcessItemsGrid("$root\assets\sprites\new-boosters-sheet-raw.png", 2, 1, 28, 28, $newBoosterNames, "$root\public\assets\sprites", "$root\public\assets\sprites\new-boosters-sheet.png")
+    Copy-Item "$root\public\assets\sprites\new-boosters-sheet.png" "$root\assets\sprites\new-boosters-sheet.png" -Force
+}
+
 Write-Host "All assets processed successfully!"

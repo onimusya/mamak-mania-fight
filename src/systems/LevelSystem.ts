@@ -1,4 +1,10 @@
-import type { GameMode } from '../types/game';
+import {
+  type GameMode,
+  getRestaurantTierForLevel,
+  LEVELS_PER_RESTAURANT,
+} from '../types/game';
+
+export { getRestaurantTierForLevel, LEVELS_PER_RESTAURANT };
 
 export type ChefKey = 'chef' | 'chef-leha' | 'chef-raju' | 'chef-sifu';
 
@@ -18,14 +24,17 @@ export const XP_REWARDS = {
 } as const;
 
 /**
- * Cumulative XP thresholds for levels 1..4:
- * - LV. 1 -> LV. 2: 360 XP
- * - LV. 2 -> LV. 3: +520 XP (880 total)
- * - LV. 3 -> LV. 4: +680 XP (1,560 total)
- * - LV. 4 -> LV. 5+ (Endless): +850 XP per additional level
+ * Smooth XP curve tuned for a 5-level restaurant cadence:
+ * - LV. 1 -> LV. 2: 220 XP
+ * - LV. 2 -> LV. 3: 280 XP
+ * - LV. 3 -> LV. 4: 340 XP
+ * - LV. 4 -> LV. 5: 400 XP
+ * - LV. 5 -> LV. 6: 460 XP (enters Tier 1: Nyonya Kopitiam!)
  */
-export const LEVEL_XP_THRESHOLDS: readonly number[] = [0, 360, 880, 1560];
-export const ENDLESS_LEVEL_XP_STEP = 850;
+export function getXpNeededForLevel(level: number): number {
+  const safeLevel = Math.max(1, Math.floor(Number.isFinite(level) ? level : 1));
+  return 220 + (safeLevel - 1) * 60;
+}
 
 export interface XpProgress {
   level: number;
@@ -109,47 +118,41 @@ export const CHEF_TIERS: readonly ChefTierDef[] = [
  */
 export function getXpProgressForTotal(totalXp: number): XpProgress {
   const safeXp = Math.max(0, Number.isFinite(totalXp) ? totalXp : 0);
+  let level = 1;
+  let remaining = safeXp;
+  let needed = getXpNeededForLevel(level);
 
-  for (let i = 0; i < LEVEL_XP_THRESHOLDS.length - 1; i++) {
-    const start = LEVEL_XP_THRESHOLDS[i];
-    const next = LEVEL_XP_THRESHOLDS[i + 1];
-    if (safeXp < next) {
-      const currentLevelXp = safeXp - start;
-      const xpForNextLevel = next - start;
-      const ratio = Math.min(1, Math.max(0, currentLevelXp / xpForNextLevel));
-      return {
-        level: i + 1,
-        currentLevelXp,
-        xpForNextLevel,
-        ratio,
-      };
-    }
+  while (remaining >= needed) {
+    remaining -= needed;
+    level += 1;
+    needed = getXpNeededForLevel(level);
   }
 
-  const endlessBase = LEVEL_XP_THRESHOLDS[LEVEL_XP_THRESHOLDS.length - 1];
-  const overflow = safeXp - endlessBase;
-  const extraLevels = Math.floor(overflow / ENDLESS_LEVEL_XP_STEP);
-  const currentLevelXp = overflow - extraLevels * ENDLESS_LEVEL_XP_STEP;
-  const ratio = Math.min(1, Math.max(0, currentLevelXp / ENDLESS_LEVEL_XP_STEP));
-
+  const ratio = Math.min(1, Math.max(0, remaining / needed));
   return {
-    level: LEVEL_XP_THRESHOLDS.length + extraLevels,
-    currentLevelXp,
-    xpForNextLevel: ENDLESS_LEVEL_XP_STEP,
+    level,
+    currentLevelXp: remaining,
+    xpForNextLevel: needed,
     ratio,
   };
 }
 
 /**
  * Returns the restaurant background & counter occlusion geometry for the given mode and level.
+ * Restaurant advances by tier every 5 levels:
+ * - Tier 0 (LV. 1–5): Mamak Stall / Pasar Malam
+ * - Tier 1 (LV. 6–10): Nyonya Kopitiam
+ * - Tier 2 (LV. 11–15): Jalan Alor Hawker
+ * - Tier 3 (LV. 16+): Wok Hei Rooftop
  */
 export function getRestaurantForModeAndLevel(
   mode: GameMode,
   level: number,
 ): RestaurantStageConfig {
   const safeLevel = Math.max(1, Math.floor(Number.isFinite(level) ? level : 1));
+  const tier = getRestaurantTierForLevel(safeLevel);
 
-  if (safeLevel === 1) {
+  if (tier === 0) {
     if (mode === 'pasar-malam') {
       return {
         bgKey: 'bg-pasar-malam',
@@ -174,7 +177,7 @@ export function getRestaurantForModeAndLevel(
     };
   }
 
-  if (safeLevel === 2) {
+  if (tier === 1) {
     return {
       bgKey: 'bg-kopitiam-lv2',
       restaurantName: 'NYONYA KOPITIAM',
@@ -183,11 +186,11 @@ export function getRestaurantForModeAndLevel(
       throwOriginY: 144,
       counterCropY: 152,
       counterCropH: 52,
-      newHazardLabel: 'GRENADES',
+      newHazardLabel: safeLevel === 6 ? 'GRENADES' : null,
     };
   }
 
-  if (safeLevel === 3) {
+  if (tier === 2) {
     return {
       bgKey: 'bg-hawker-lv3',
       restaurantName: 'JALAN ALOR HAWKER',
@@ -196,7 +199,7 @@ export function getRestaurantForModeAndLevel(
       throwOriginY: 158,
       counterCropY: 166,
       counterCropH: 52,
-      newHazardLabel: 'ROCKETS',
+      newHazardLabel: safeLevel === 11 ? 'ROCKETS' : null,
     };
   }
 
@@ -208,7 +211,7 @@ export function getRestaurantForModeAndLevel(
     throwOriginY: 108,
     counterCropY: 115,
     counterCropH: 48,
-    newHazardLabel: safeLevel === 4 ? 'FLAMING WOKS' : null,
+    newHazardLabel: safeLevel === 16 ? 'FLAMING WOKS' : null,
   };
 }
 
@@ -242,31 +245,35 @@ export function computeLevelForProgress(score: number, elapsedSeconds: number): 
 
 /**
  * Returns the chef identity, throw modifiers, dish unlock metadata, and restaurant stage for a given level.
- * Levels 5+ keep Master Sifu with gently capped endless scaling.
+ * Restaurant & Chef advance every 5 levels (LV. 1, 6, 11, 16) while difficulty scales gently every single level.
  */
 export function getLevelConfig(level: number, mode: GameMode = 'mamak'): LevelConfig {
   const safeLevel = Math.max(1, Math.floor(Number.isFinite(level) ? level : 1));
+  const tier = getRestaurantTierForLevel(safeLevel);
+  const tierDef = CHEF_TIERS[tier];
   const restaurant = getRestaurantForModeAndLevel(mode, safeLevel);
-  if (safeLevel <= CHEF_TIERS.length) {
-    return {
-      level: safeLevel,
-      ...CHEF_TIERS[safeLevel - 1],
-      restaurant,
-    };
-  }
+  const subLevel = safeLevel - 1 - tier * LEVELS_PER_RESTAURANT;
 
-  const extra = safeLevel - 4;
-  const sifu = CHEF_TIERS[3];
+  const doubleStep = tier === 0 ? 0.03 : 0.01;
+
   return {
     level: safeLevel,
-    chefKey: sifu.chefKey,
-    chefName: sifu.chefName,
-    title: sifu.title,
-    throwIntervalFactor: Number(Math.max(0.6, sifu.throwIntervalFactor - extra * 0.04).toFixed(4)),
-    doubleThrowChance: Number(Math.min(0.45, sifu.doubleThrowChance + extra * 0.03).toFixed(4)),
-    spreadFactor: Number(Math.min(1.45, sifu.spreadFactor + extra * 0.02).toFixed(4)),
-    paceSpeedFactor: Number(Math.min(1.55, sifu.paceSpeedFactor + extra * 0.04).toFixed(4)),
-    newDishLabel: null,
+    chefKey: tierDef.chefKey,
+    chefName: tierDef.chefName,
+    title: tierDef.title,
+    throwIntervalFactor: Number(
+      Math.max(0.58, tierDef.throwIntervalFactor - subLevel * 0.015).toFixed(4),
+    ),
+    doubleThrowChance: Number(
+      Math.min(0.48, tierDef.doubleThrowChance + subLevel * doubleStep).toFixed(4),
+    ),
+    spreadFactor: Number(
+      Math.min(1.48, tierDef.spreadFactor + subLevel * 0.015).toFixed(4),
+    ),
+    paceSpeedFactor: Number(
+      Math.min(1.58, tierDef.paceSpeedFactor + subLevel * 0.02).toFixed(4),
+    ),
+    newDishLabel: subLevel === 0 ? tierDef.newDishLabel : null,
     restaurant,
   };
 }

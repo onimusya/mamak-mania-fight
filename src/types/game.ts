@@ -1,6 +1,20 @@
 export type GameMode = 'mamak' | 'pasar-malam';
 
-export type ItemKind = 'food' | 'bonus' | 'hazard' | 'powerup-magnet' | 'powerup-heal';
+export type ItemKind =
+  | 'food'
+  | 'bonus'
+  | 'hazard'
+  | 'powerup-magnet'
+  | 'powerup-heal'
+  | 'powerup-slow'
+  | 'powerup-bigplate';
+
+export const LEVELS_PER_RESTAURANT = 5;
+
+export function getRestaurantTierForLevel(level: number): number {
+  const safeLevel = Math.max(1, Math.floor(Number.isFinite(level) ? level : 1));
+  return Math.min(3, Math.floor((safeLevel - 1) / LEVELS_PER_RESTAURANT));
+}
 
 export interface FoodDefinition {
   key: string;
@@ -41,6 +55,8 @@ export interface MamakDebugState {
   pasarMalamUnlocked?: boolean;
   magnetActive?: boolean;
   feverActive?: boolean;
+  slowTimeActive?: boolean;
+  bigPlateActive?: boolean;
   selectedCharacter?: string;
   raining?: boolean;
   vipOrderActive?: boolean;
@@ -168,6 +184,24 @@ export const KOPI_O_DEF: FoodDefinition = {
   gravityScale: 0.85,
 };
 
+export const SLOW_TIME_DEF: FoodDefinition = {
+  key: 'slow-time',
+  label: 'Slow-Mo Clock',
+  points: 45,
+  kind: 'powerup-slow',
+  bonusCombo: 0,
+  gravityScale: 0.85,
+};
+
+export const BIG_PLATE_DEF: FoodDefinition = {
+  key: 'big-plate',
+  label: 'Big Dulang Plate',
+  points: 45,
+  kind: 'powerup-bigplate',
+  bonusCombo: 0,
+  gravityScale: 0.85,
+};
+
 export const DURIAN_DEF: FoodDefinition = {
   key: 'durian',
   label: 'Musang King',
@@ -215,14 +249,15 @@ export function getFoodsForMode(mode: GameMode): readonly FoodDefinition[] {
 }
 
 export function getFoodsForModeAndLevel(mode: GameMode, level: number): FoodDefinition[] {
+  const tier = getRestaurantTierForLevel(level);
   const foods: FoodDefinition[] = [...getFoodsForMode(mode)];
-  if (level >= 2) {
+  if (tier >= 1) {
     foods.push(KUIH_LAPIS_DEF);
   }
-  if (level >= 3) {
+  if (tier >= 2) {
     foods.push(ROTI_TISSUE_DEF);
   }
-  if (level >= 4) {
+  if (tier >= 3) {
     foods.push(CHAR_KWAY_TEOW_DEF);
   }
   return foods;
@@ -233,14 +268,15 @@ export function getHazardForMode(mode: GameMode): FoodDefinition {
 }
 
 export function getHazardsForModeAndLevel(mode: GameMode, level: number): FoodDefinition[] {
+  const tier = getRestaurantTierForLevel(level);
   const hazards: FoodDefinition[] = [getHazardForMode(mode)];
-  if (level >= 2) {
+  if (tier >= 1) {
     hazards.push(GRENADE_HAZARD);
   }
-  if (level >= 3) {
+  if (tier >= 2) {
     hazards.push(ROCKET_HAZARD);
   }
-  if (level >= 4) {
+  if (tier >= 3) {
     hazards.push(FLAMING_WOK_HAZARD);
   }
   return hazards;
